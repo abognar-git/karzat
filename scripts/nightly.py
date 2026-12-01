@@ -520,6 +520,7 @@ def _run(args: argparse.Namespace) -> int:
     # If the last run died, say so in the first three lines rather than leaving it forty thousand lines
     # down. The log is append-only and nobody reads the middle of it.
     _mark = ROOT / "data" / "last_failure.json"
+    prev_failed = _mark.exists()
     if _mark.exists():
         try:
             _m = json.loads(_mark.read_text(encoding="utf-8"))
@@ -581,6 +582,12 @@ def _run(args: argparse.Namespace) -> int:
         if builder_moved:
             log(f"the record stood still, but the builder moved ({fp_was or 'unknown'} → {fp}) — rebuilding, "
                 "because every page is a function of the code as much as of the data")
+        elif prev_failed:
+            # A failed night has already taken in what was new: its sync moved the cache, then a later step
+            # died. The next night's "before" therefore equals its "after", and this branch used to say
+            # "nothing new" and clear the warning — with the new record still unpublished. It happened on
+            # 26 November 2026 and the site stood still for six days behind a green heartbeat.
+            log("nothing new tonight, but the previous run failed before it could publish — rebuilding")
         elif args.refresh_days and stamp_age > args.refresh_days:
             log(f"nothing new, but the last publish is {stamp_age:.1f} days old (limit {args.refresh_days:.0f}) — "
                 "rebuilding so the freshness stamp stays honest about being checked")

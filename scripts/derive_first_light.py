@@ -119,6 +119,9 @@ def main(argv: list[str] | None = None) -> int:
     for f in sorted((RAW / "ulesnap").glob("*.xml")) if (RAW / "ulesnap").exists() else []:
         days.extend(parse_ulesnap(load(f)))
     days = sorted([d for d in days if d["date"] and d["date"] >= args.since and (not args.until or d["date"] <= args.until)], key=lambda x: (x["date"], x["ulnap"] or 0))
+    from karzat.freshness import now_budapest
+    today = now_budapest().date().isoformat()
+    held = [d for d in days if d["date"] <= today]
 
     # "as of" the last sync, not the wall clock: a re-derive from the same cache is then byte-identical
     sync_state = ROOT / "data" / "sync_state.json"
@@ -149,9 +152,12 @@ def main(argv: list[str] | None = None) -> int:
         "mps": {"total": len(mps),
                 "by_faction": dict(collections.Counter(m["faction"] for m in mps).most_common()),
                 "by_mandate": dict(collections.Counter(m["mandate_kind"] for m in mps).most_common())} if mps else None,
-        "sitting_days": {"count": len(days), "first": days[0]["date"] if days else None, "last": days[-1]["date"] if days else None,
-                         "by_session": dict(collections.Counter(d["session"] for d in days).most_common()),
-                         "by_kind": dict(collections.Counter(d["kind"] for d in days).most_common())} if days else None,
+        # Held days only. The House announces sittings ahead, and the list below keeps those (the freshness
+        # line needs them), but a day that has not happened is not a sitting day anyone can count: the cycle
+        # card said 53 on 30 November 2026 when 51 had been held, and the month strip beside it said 51.
+        "sitting_days": {"count": len(held), "first": held[0]["date"] if held else None, "last": held[-1]["date"] if held else None,
+                         "by_session": dict(collections.Counter(d["session"] for d in held).most_common()),
+                         "by_kind": dict(collections.Counter(d["kind"] for d in held).most_common())} if held else None,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

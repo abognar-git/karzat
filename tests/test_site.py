@@ -2129,6 +2129,13 @@ class PressPage(unittest.TestCase):
         cls.html = build_press_page(cls.inp)
         cls.pw = press_week(cls.inp)
 
+
+    def test_the_privacy_notice_names_who_why_how_long_and_where_to_complain(self):
+        """An IP address in a server log is personal data. A site that says "no cookies" has said what it does
+        not do; the reader is also owed who holds the log, on what ground, for how long, and their remedies."""
+        for needle in ('id="adatkezeles"', "adatkezelő Bognár Attila", "jogos érdek", "30 nap", "Amazon Web Services",
+                       "Frankfurt", "tiltakozhatsz", "naih.hu"):
+            self.assertIn(needle, self.html)
     def test_it_says_who_made_it_and_what_may_be_reused(self):
         self.assertIn("Bognár Attila", self.html)
         self.assertIn("github.com/abognar-git/karzat", self.html)
@@ -3052,6 +3059,14 @@ class NightlyRunsEveryDerivation(unittest.TestCase):
         # the current cycle's roster and vote index, rebuilt by the sync step itself before anything else runs
         "derive_first_light",
     }
+
+    def test_a_failed_night_is_not_followed_by_nothing_new(self):
+        """A failed run has already synced what was new, so the next night's before equals its after. That
+        night must rebuild, not report "nothing new" and clear the warning with the record unpublished."""
+        src = (ROOT / "scripts" / "nightly.py").read_text(encoding="utf-8")
+        self.assertIn("prev_failed = _mark.exists()", src)
+        branch = src[src.index("if after == before and not args.force and not dry:"):]
+        self.assertLess(branch.index("elif prev_failed:"), branch.index('log("nothing new — no build, no upload.'))
 
     def test_every_derive_script_is_named_in_the_nightly(self):
         nightly = (ROOT / "scripts" / "nightly.py").read_text(encoding="utf-8")
@@ -4350,7 +4365,10 @@ class TheFeelOfIt(unittest.TestCase):
         self.assertRegex(self.css, r"\.jump-menu\{transform-origin:top left;transition:opacity \.15s var\(--ease-out\)")
 
     def test_the_intro_plays_once_a_visit(self):
-        self.assertIn("sessionStorage.getItem('kz-boot')", self.js)
+        self.assertIn("navigation.entries().length > 1", self.js)
+        # the site says nothing is stored on the reader's device; the bundle must not make that false
+        for word in ("sessionStorage", "localStorage", "document.cookie", "indexedDB"):
+            self.assertNotIn(word, self.js)
         self.assertIn("html.kz-boot .kz-terminal .scan:after{animation:kz-scan", self.css)
         self.assertNotRegex(self.css, r"(?<!html\.kz-boot )\.kz-terminal \.scan:after\{[^}]*animation:kz-scan")
 

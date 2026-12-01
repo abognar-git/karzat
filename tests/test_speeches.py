@@ -78,13 +78,26 @@ class Parser(unittest.TestCase):
         #
         # It also still catches the failure the ratio was there for: empty SUBSTANTIVE_KINDS and every
         # ordinary member becomes a shortfall against a procedural count far too small to cover it.
+        #
+        # A third explanation arrived on 26 November 2026 and stopped the publish: the datasheet is AHEAD of
+        # us. It counts a speech the day the House publishes that day's list; we hold the reply we were given
+        # when we last asked, which for a day that sat this week can still be the empty one. So for every
+        # sitting day that has sat and whose list we hold empty, a member may be short by as many speeches as
+        # anybody has ever made in one day of this cycle — a bound taken from the data, not chosen.
+        import collections, datetime
+        sp = inp["speeches"]["speeches"]
+        have = collections.Counter(r["ulnap"] for r in sp)
+        today = datetime.date.today().isoformat()
+        pending = [d for d in inp["idx"].get("sitting_days") or [] if d.get("date") and d["date"] <= today and not have.get(d.get("ulnap"))]
+        per_day = collections.Counter((r["azon"], r["ulnap"]) for r in sp if r.get("azon") and not r.get("technical"))
+        lag = len(pending) * max(per_day.values(), default=0)
         for azon, v in chk["detail"].items():
             if v["ours"] >= v["record"]:
                 continue                                   # the sheet undercounts; the member's page says so
             gap = v["record"] - v["ours"]
             with self.subTest(mp=azon, gap=gap):
                 self.assertGreaterEqual(
-                    v.get("record_technical", 0), gap,
+                    v.get("record_technical", 0) + lag, gap,
                     f"{azon}: the datasheet claims {gap} speeches more than we count substantive, and shows "
                     f"only {v.get('record_technical', 0)} procedural lines to have drawn them from — that is "
                     f"not a difference of definition")
@@ -380,7 +393,13 @@ class LooseEnds(unittest.TestCase):
         self.assertIn(f'{inp["committees"]["count"]} bizottság', idx)   # the House founds and dissolves them
         page = build_committee_page(inp, "agrar-es-elelmiszergazdasagi-bizottsag", agr)
         self.assertIn("Mai összetétel", page)
-        self.assertIn("Kitűzött ülés az API szerint most nincs.", page)
+        # the House schedules and holds meetings: the page says which, whichever it is tonight
+        if agr["api"].get("next_meeting"):
+            self.assertIn("Következő ülés: " + agr["api"]["next_meeting"], page)
+            self.assertNotIn("Kitűzött ülés az API szerint most nincs.", page)
+        else:
+            self.assertIn("Kitűzött ülés az API szerint most nincs.", page)
+            self.assertNotIn("Következő ülés:", page)
         xml = committees_feed(inp, "2026-08-18T18:56:12+02:00", "../")
         root = ET.fromstring(xml.encode("utf-8"))
         self.assertEqual(len(root.findall("a:entry", NS)), sum(1 for e in cm.values() if (e["api"] or {}).get("next_meeting")))

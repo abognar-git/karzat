@@ -2997,7 +2997,10 @@ JS_BOOT = """
   if (document.hidden) return;                       // a background tab gets the finished page, not a stalled boot
   // once per visit: the intro greets a reader on the first page they open, and every page after it is simply
   // there — an animation seen on every click stops being a welcome and becomes a wait
-  try { if (sessionStorage.getItem('kz-boot')) return; sessionStorage.setItem('kz-boot', '1'); } catch (e) {}
+  // Asked of the browser, not remembered by us: the tab's own history says whether this is the first page
+  // of the visit. The first version kept a flag in the session store, and the site promises that nothing is
+  // stored on the reader's device. Where the browser cannot say, the intro simply plays.
+  try { if (window.navigation && navigation.entries && navigation.entries().length > 1) return; } catch (e) {}
   document.documentElement.classList.add('kz-boot');
   var CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   function rnd(){ return CH[Math.floor(Math.random()*CH.length)]; }
@@ -8290,6 +8293,14 @@ egy adás közben.</p></div>
   más lekérést is: az IP-címet, a böngésző típusát, a megnyitott oldalt, és ha másik oldalról érkezett, annak a
   nevét. A naplót 30 nap után a rendszer törli. Belőle csak összesített szám marad — hányan olvastak, mit, honnan
   jöttek —, személyhez köthető adat nem. Semmi nem kerül a böngésződbe, és semmi nem megy harmadik félhez.</p>
+  <p class="prose" id="adatkezeles"><b>Adatkezelés:</b> az IP-cím személyes adat, ezért röviden a szabályok. Az
+  adatkezelő Bognár Attila. A naplóra azért van szükség, hogy az oldal működjön, a hibák és a visszaélések
+  kiderüljenek, és látsszon, hányan olvassák; ez jogos érdek (GDPR 6. cikk (1) bekezdés f) pont). A tárhelyet az
+  Amazon Web Services adja adatfeldolgozóként, a napló az Európai Unióban, Frankfurtban van. Az oldal nem kér
+  nevet, e-mail-címet vagy regisztrációt, nem készít profilt, és a naplót senkinek nem adja tovább. Kérheted,
+  hogy megtudd, mit tárol rólad a napló, kérheted a törlését, és tiltakozhatsz a kezelése ellen: a fenti
+  GitHub-oldalon jelezd, a címedet ne írd ki nyilvánosan. Panasszal a Nemzeti Adatvédelmi és
+  Információszabadság Hatósághoz fordulhatsz (<a href="https://www.naih.hu" target="_blank" rel="noopener">naih.hu</a>).</p>
   <p class="prose"><b>Kapcsolat:</b> a projekt nyilvános a GitHubon —
   <a href="https://github.com/abognar-git/karzat">github.com/abognar-git/karzat</a> —, kérdés, hibajelzés és
   adatkérés ott nyitható. Ha egy szerkesztőségnek olyan bontás kell, ami az oldalon nincs meg, érdemes szólni:

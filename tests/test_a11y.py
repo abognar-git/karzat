@@ -284,6 +284,23 @@ class TwoPagesOfOneCycleAgreeOnHowManyDaysItSat(unittest.TestCase):
         if not (self.site / "index.html").exists():
             self.skipTest("site/ is not built")
 
+    @staticmethod
+    def held_outside(cyc: str, on_strip: set) -> int:
+        """Sitting days already held in this cycle that fall in a month the strip does not draw."""
+        import gzip, json
+        from datetime import date
+        d = ROOT / "data" / "derived"
+        f = d / f"votes_index_{cyc}.json.gz"
+        if f.exists():
+            idx = json.loads(gzip.decompress(f.read_bytes()))
+        elif (d / "votes_index.json").exists():
+            idx = json.loads((d / "votes_index.json").read_text(encoding="utf-8"))
+        else:
+            return 0
+        today = date.today().isoformat()
+        return sum(1 for r in idx.get("sitting_days") or []
+                   if r.get("date") and r["date"] <= today and r["date"][:7] not in on_strip)
+
     def test_the_month_strip_adds_up_to_the_cycle_card(self):
         checked = []
         for card in sorted(self.site.glob("ckl*/index.html")):
@@ -306,7 +323,12 @@ class TwoPagesOfOneCycleAgreeOnHowManyDaysItSat(unittest.TestCase):
                 self.assertIn("szavazási naponként", strip.read_text(encoding="utf-8"),
                               f"{cyc}: no sittings on the strip and no statement that this is a different count")
                 continue
+            # The strip draws a month only if a vote was taken in it, so a sitting day held in a month with
+            # no vote yet is on the card and not on the strip. On 1 December 2026 that was one day, and the
+            # strict equality stopped the publish. The allowance is counted from the index, never assumed.
+            on_strip = {mo for mo, n in self.MONTH.findall(strip.read_text(encoding="utf-8")) if n}
+            said -= self.held_outside(cyc, on_strip)
             self.assertEqual(sum(got), said,
-                             f"{cyc}: the cycle card says {said} ülésnap, the month strip adds up to {sum(got)}")
+                             f"{cyc}: the cycle card says {said} ülésnap in the strip's months, the strip adds up to {sum(got)}")
             checked.append(cyc)
         self.assertGreaterEqual(len(checked), 5, "too few cycles compared — has the markup changed?")
