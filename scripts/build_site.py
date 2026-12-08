@@ -818,6 +818,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 td.withthumb{white-space:nowrap}td.withthumb a{vertical-align:middle}
 /* The quiz: ten fieldsets of four radios. Plain form controls, so a keyboard and a screen reader get them for
    free; the result button is a script's, and appears only when the script does (.filters). */
+.weeklist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px;max-width:78ch}.weeklist li{padding-left:12px;border-left:1px solid var(--border-hi)}.weeklist a,.wk a{text-decoration:underline;text-underline-offset:3px}.weeklist .sub{display:block;color:var(--dim);font-size:13px;margin-top:2px}.weeklist .hero-meta{display:inline;margin-left:6px}
 .quizq{border:1px solid var(--border);margin:0 0 10px;padding:10px 12px;background:rgba(0,0,0,.3);min-width:0}
 .quizq legend{font-family:var(--sans);font-size:15px;color:var(--white);padding:0;float:left;width:100%;line-height:1.4}
 .quizq .sub{clear:both;margin:0;padding:4px 0 8px;font-size:13px;color:var(--dim2)}.quizq .sub a{color:var(--dim);text-decoration:underline;text-decoration-color:var(--border-hi);text-underline-offset:2px}
@@ -3291,7 +3292,7 @@ def sitemap(out_dir: Path) -> str:
                           ("felszolalas/index.html", "0.6"), ("beszedido/index.html", "0.6"),
                           ("bizottsag/index.html", "0.5"), ("adatok/index.html", "0.5"),
                           ("feed/index.html", "0.4"), ("kepviselom/index.html", "0.6"), ("javadalmazas/index.html", "0.5"),
-                          ("visszhang/index.html", "0.4"), ("kilogok/index.html", "0.6"), ("osszevetes/index.html", "0.5"),
+                          ("visszhang/index.html", "0.4"), ("kilogok/index.html", "0.6"), ("het/index.html", "0.7"), ("osszevetes/index.html", "0.5"),
                           ("kviz/index.html", "0.6")):
             f = out_dir / d / leaf
             if f.exists():
@@ -3931,7 +3932,7 @@ def build_index(inp: dict, hero_ts: str) -> str:
   <div class="cyc-title"><span class="kicker" data-kz-text>{inp["cycle"]}. ciklus{"" if inp["closed"] else " · folyamatban"}</span><h1>{esc(cycle_title(inp["cycle"]))}</h1>
     <p class="lede">{hu_num(fl["votes"])} szavazás{" az első " + hu_num(sd["count"]) + " ülésnapról" if not inp["closed"] else ""}, mindegyik a saját oldalán: {"ki hogyan szavazott, és mennyi kellett hozzá" if not inp["archive"] else ("az arányok frakciónként és a szükséges többség; a név szerinti listák az adatállományban" if n_rolls > len(inp["order"]) // 10 else "az arányok frakciónként és a szükséges többség — név szerinti listát és tárgyat az API 1998 előtt nem ad")}.</p></div>
   <nav class="cyc-nav" aria-label="A ciklus oldalai">
-    <div class="grp"><span class="lbl">szavazások</span>{f'<a href="{"../" * inp["base_depth"]}mijon/index.html">mi jön</a>' if not inp["closed"] and inp.get("bill_recs") else ""}<a href="#dir">lista</a><a href="szoros/index.html">szoros szavazások</a><a href="kohezio/index.html">kohézió</a>{'<a href="kilogok/index.html">kilógók</a>' if not inp["closed"] else ""}<a href="szamok/index.html">számok</a></div>
+    <div class="grp"><span class="lbl">szavazások</span>{f'<a href="{"../" * inp["base_depth"]}mijon/index.html">mi jön</a>' if not inp["closed"] and inp.get("bill_recs") else ""}<a href="#dir">lista</a>{'<a href="het/index.html">hétről hétre</a>' if not inp["closed"] else ""}<a href="szoros/index.html">szoros szavazások</a><a href="kohezio/index.html">kohézió</a>{'<a href="kilogok/index.html">kilógók</a>' if not inp["closed"] else ""}<a href="szamok/index.html">számok</a></div>
     <div class="grp"><span class="lbl">viták</span><a href="iromany/index.html">irományok</a>{'<a href="beszedido/index.html">beszédidő</a>' if has_floor(inp) else ""}<a href="felszolalas/index.html">felszólalások</a>{'<a href="visszhang/index.html">visszhang</a>' if (inp.get("echo") or {}).get("items") else ""}</div>
     <div class="grp"><span class="lbl">emberek</span><a href="kepviselo/index.html">képviselők</a><a href="{"../" * inp["base_depth"]}szemely/index.html">pályaképek</a><a href="bizottsag/index.html">bizottságok</a><a href="kepviselom/index.html">képviselőm</a>{'<a href="osszevetes/index.html">összevetés</a><a href="kviz/index.html">kivel szavaznál?</a>' if not inp["closed"] else ""}</div>
     <div class="grp"><span class="lbl">eszközök</span><a href="feed/index.html">értesítések</a><a href="adatok/index.html">adatok</a><a href="{"../" * inp["base_depth"]}kereses/index.html">keresés</a><a href="{"../" * inp["base_depth"]}modszer/index.html">módszer</a></div>
@@ -4449,6 +4450,7 @@ def build_mp_page(inp: dict, azon: str) -> str:
 <p class="hero-meta">{links}</p></div></div>
 {profile_html(mp, [], lead=False, extra=record_rows(in_roll, cast, 0, f'a {inp["cycle"]}. ciklusban', has_line=False))}</div>
 {former_note}
+{mp_week_block(inp, azon)}
 <section class="grid">
 {'<div class="stack">' if not inp["closed"] else ""}
   <section class="panel">{CORNERS}
@@ -8242,6 +8244,10 @@ def build_cycle(out_dir: Path, cycle: int, index_only: bool = False, light: bool
             # closed cycle would be megabytes nobody asked for (the per-pair CSV on kohezio/ covers those)
             (out_dir / "adatok").mkdir(parents=True, exist_ok=True)
             (out_dir / "adatok" / "matrix.json").write_text(json.dumps(vote_matrix(inp), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            (out_dir / "het").mkdir(exist_ok=True)
+            w(out_dir / "het" / "index.html", build_week_index(inp))
+            for wk in sitting_weeks(inp):
+                w(out_dir / "het" / week_file(wk), build_week_page(inp, wk))
             for leaf, page in (("osszevetes", build_compare_page), ("kviz", build_quiz_page), ("kilogok", build_dissent_days_page)):
                 pd_ = out_dir / leaf; pd_.mkdir(parents=True, exist_ok=True)
                 (pd_ / "index.html").write_text(page(inp), encoding="utf-8")
@@ -8651,7 +8657,7 @@ def build_profile_page(inp: dict, rows: list[dict]) -> str:
 """ + page_tail(inp, 1)
 
 
-def press_week(inp: dict) -> dict:
+def press_week(inp: dict, w: dict | None = None) -> dict:
     """The latest sitting week, as a newsroom would ask for it: what moved, and where to check it.
 
     Everything here is read from the machinery the rest of the site is built on — the alignment record for
@@ -8661,7 +8667,7 @@ def press_week(inp: dict) -> dict:
     weeks = sitting_weeks(inp)
     if not weeks:
         return {}
-    w = weeks[0]                                        # sitting_weeks is newest first
+    w = w or weeks[0]                                   # sitting_weeks is newest first
     days = set(w["days"])
     # Counted the way the channels this page links to count it: a member with no faction cannot vote against
     # one, and the Atom feeds leave independents out for that reason (the CSV keeps them, and the feed page
@@ -8674,8 +8680,9 @@ def press_week(inp: dict) -> dict:
         keep = [d for d in e["dissents"] if (d.get("faction") or "").lower() not in ("", "független")]
         if keep:
             dis.append({"vote": e["vote"], "dissents": keep})
-    co = an.cohesion(inp)
-    cl = an.close_votes(inp, co["plurality"])
+    if "_close" not in inp:                             # once per build: the weekly pages ask 26 times
+        inp["_close"] = an.close_votes(inp, an.cohesion(inp)["plurality"])
+    cl = inp["_close"]
     closest = [d for d in cl["closest"] if d["date"] in days][:5]
     absence = [d for d in (cl.get("absence_decisive") or []) if d["date"] in days]
     votes = [inp["by_ts"][ts] for ts in inp["order"] if inp["by_ts"][ts]["on_date"] in days]
@@ -8687,6 +8694,198 @@ def press_week(inp: dict) -> dict:
     return {"week": w, "votes": votes, "dissents": dis, "closest": closest,
             "absence": absence, "qualified": qualified,
             "n_dissenters": sum(len(e["dissents"]) for e in dis)}
+
+
+# -- the week, for a reader -------------------------------------------------------------------
+
+FINAL_PREFIX = "önálló indítvány"                       # the House's own word for a vote on the proposal itself
+WEEK_GROUPS = (("interpellációs válaszról", lambda o: "interpelláci" in o),
+               ("módosító javaslatról", lambda o: "módosító" in o),
+               ("mentelmi ügyben", lambda o: "mentelmi" in o),
+               ("eljárási kérdésben", lambda o: True))
+
+
+def week_brief(inp: dict, w: dict) -> dict:
+    """One sitting week as a reader would ask about it: what passed, what failed, what was close, who broke ranks.
+
+    Built on press_week, so the weekly page and the press page cannot disagree. What it adds is the sorting a
+    newsroom does in its head: a vote on "önálló indítvány" is the vote on the proposal itself, and everything
+    else is procedure around it. A proposal voted in two parts (the part needing a qualified majority and the
+    part needing a simple one) is one proposal here, shown with the closer of its two counts."""
+    pw = press_week(inp, w)
+    passed: dict[int | str, dict] = {}
+    failed: dict[int | str, dict] = {}
+    rest: dict[str, int] = {}
+    for v in pw["votes"]:
+        mo = v["motions"][0] if v.get("motions") else {}
+        out = (mo.get("outcome") or "").lower()
+        if v["kind"] != "dontes" or not out:
+            continue
+        if out.startswith(FINAL_PREFIX):
+            num = an.bill_key(mo.get("iromany"))[0] if mo.get("iromany") else None
+            rec = (inp.get("bill_recs_by_num") or {}).get(num) or {}
+            entry = (inp.get("summaries") or {}).get(rec.get("szam") or "")
+            item = {"num": num, "szam": rec.get("szam") or mo.get("iromany") or "", "title": mo.get("title") or "",
+                    "type": rec.get("main_type") or rec.get("type") or "", "vote": v,
+                    "lede": first_sentence(entry["summary"]["lede"]) if entry else ""}
+            box = passed if out.endswith("elfogadva") else failed
+            key = num if num is not None else v["ts"]
+            had = box.get(key)
+            if had is None or (v["igen"] - v["nem"]) < (had["vote"]["igen"] - had["vote"]["nem"]):
+                box[key] = item
+        else:
+            label = next(lbl for lbl, test in WEEK_GROUPS if test(out))
+            rest[label] = rest.get(label, 0) + 1
+    return {**pw, "passed": list(passed.values()), "failed": list(failed.values()), "rest": rest}
+
+
+def week_sentence(b: dict) -> str:
+    """The week in one plain paragraph. Counts only; the same numbers are in the panels below it."""
+    w, n = b["week"], len(b["votes"])
+    days = f'{w["ulnaps"]} ülésnapon' if w["ulnaps"] > 1 else "egy ülésnapon"
+    if not n:
+        return f"A héten {days} ülésezett az Országgyűlés, szavazás nem volt."
+    s = f"A héten {days} {hu_num(n)} szavazás volt."
+    np_, nf = len(b["passed"]), len(b["failed"])
+    if np_ or nf:
+        s += " A képviselők " + " és ".join(x for x in [f"{hu_num(np_)} javaslatot elfogadtak" if np_ else "",
+                                                      f"{hu_num(nf)} javaslatot elutasítottak" if nf else ""] if x) + "."
+    else:
+        s += " Javaslat egészéről nem döntöttek, csak részletekről és eljárási kérdésekről."
+    if b["n_dissenters"]:
+        s += f' {hu_num(len(b["dissents"]))} szavazáson volt, aki a saját frakciója többsége ellen szavazott.'
+    return s
+
+
+def week_file(w: dict) -> str:
+    return f'{w["key"]}.html'
+
+
+def build_week_page(inp: dict, w: dict) -> str:
+    """het/{key}.html — one sitting week in plain sentences, with every claim linked to the vote behind it.
+
+    The numbers were already on the site: as an Atom channel nobody without a feed reader opens, and as two
+    tables at the foot of the press page. This is the same week for a reader who wants to know what happened,
+    at an address that can be shared and found again."""
+    weeks = sitting_weeks(inp)
+    i = next(k for k, x in enumerate(weeks) if x["key"] == w["key"])
+    newer, older = (weeks[i - 1] if i > 0 else None), (weeks[i + 1] if i + 1 < len(weeks) else None)
+    b = week_brief(inp, w)
+
+    def item(it):
+        v = it["vote"]
+        head = (f'<a href="../iromany/{it["num"]}.html">{esc(cut(it["title"], 150))}</a>' if it["num"] is not None and it["title"]
+                else esc(cut(it["title"] or it["szam"], 150)))
+        count = f'{v["igen"]} igen, {v["nem"]} nem' + (f', {v["tartozkodott"]} tartózkodás' if v["tartozkodott"] else "")
+        return (f'<li>{head} <span class="hero-meta">{esc(it["szam"])} · <a href="../szavazas/{esc(v["slug"])}.html">{esc(count)}</a></span>'
+                + (f'<span class="sub">{esc(it["lede"])}</span>' if it["lede"] else "") + '</li>')
+
+    passed = (f'<ul class="weeklist">{"".join(item(x) for x in b["passed"])}</ul>' if b["passed"]
+              else '<p class="prose">Ezen a héten egyetlen javaslat egészéről sem szavaztak.</p>')
+    failed = (f'<section class="panel">{CORNERS}<h2><span data-kz-text>Amit elutasítottak</span><span class="tag">{hu_num(len(b["failed"]))} javaslat</span></h2>'
+              f'<ul class="weeklist">{"".join(item(x) for x in b["failed"])}</ul></section>') if b["failed"] else ""
+    close = ""
+    if b["closest"]:
+        d = b["closest"][0]
+        how = (f'{hu_num(d["margin"])} szavazattal több jött, mint amennyi kellett' if d["margin"] > 0 else
+               "pontosan annyi igen jött, amennyi kellett" if d["margin"] == 0 else f'{hu_num(-d["margin"])} szavazat hiányzott')
+        close = (f'<section class="panel">{CORNERS}<h2><span data-kz-text>A legszorosabb döntés</span><span class="tag"><a href="../szoros/index.html">szoros szavazások</a></span></h2>'
+                 f'<p class="prose wk"><a href="../szavazas/{esc(d["slug"])}.html">{esc(cut(d.get("title") or d.get("iromany") or "Szavazás", 150))}</a>: '
+                 f'{d["igen"]} igen, {d["nem"]} nem. {d["needed"]} igen kellett hozzá; {how}.</p></section>')
+    if b["dissents"]:
+        top = sorted(b["dissents"], key=lambda e: (-len(e["dissents"]), e["vote"]["ts"]))[:5]
+        def who(e):
+            ds = e["dissents"]
+            names = ", ".join(f'<a href="../kepviselo/{esc(x["azon"])}.html">{esc(x["name"])}</a> ({esc(x["faction"])})' for x in ds[:4])
+            return names + (f' és még {hu_num(len(ds) - 4)} képviselő' if len(ds) > 4 else "")
+        dis = (f'<p class="prose">{hu_num(b["n_dissenters"])} alkalommal szavazott képviselő másképp, mint a frakciója többsége, '
+               f'{hu_num(len(b["dissents"]))} szavazáson. Ez szám, nem minősítés: csak annyit jelent, hogy a szavazata eltért a társaiétól.</p>'
+               f'<ul class="weeklist">' + "".join(
+                   f'<li><a href="../szavazas/{esc(e["vote"]["slug"])}.html">{esc(cut(e["vote"].get("title") or e["vote"].get("iromany") or "Szavazás", 110))}</a>'
+                   f' <span class="hero-meta">{esc(hu_date(e["vote"]["on_date"]))} {esc(e["vote"].get("time") or "")}</span>'
+                   f'<span class="sub">{who(e)}</span></li>' for e in top) + '</ul>')
+    else:
+        dis = '<p class="prose">Ezen a héten minden képviselő a frakciója többségével szavazott.</p>'
+    rest = ""
+    if b["rest"]:
+        parts = [f'{hu_num(n)} {lbl}' for lbl, n in sorted(b["rest"].items(), key=lambda kv: -kv[1])]
+        rest = (f'<section class="panel">{CORNERS}<h2><span data-kz-text>A többi szavazás</span><span class="tag"><a href="../index.html#dir">mind</a></span></h2>'
+                f'<p class="prose">A többi szavazás nem egy javaslat egészéről szólt: {esc(hu_list(parts))}.</p></section>')
+    pager = (f'<nav class="pager" aria-label="Előző és következő hét">'
+             + (f'<a href="{week_file(older)}">← {esc(older["label"])}</a>' if older else "<span></span>")
+             + (f'<a href="{week_file(newer)}">{esc(newer["label"])} →</a>' if newer else "<span></span>") + '</nav>')
+    title = f'A hét a Parlamentben — {w["label"]}'
+    return page_head(f'{title} · karzat', week_sentence(b), 1 + inp["base_depth"]) + \
+        topbar(inp, [("hetek", "index.html"), (w["label"], None)], 1) + f"""
+<div class="hero-h"><h1>A hét a Parlamentben</h1><small class="label" data-kz-text>{esc(w["label"])}</small></div>
+<p class="lede summary">{esc(week_sentence(b))}</p>
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Amit elfogadtak</span><span class="tag">{hu_num(len(b["passed"]))} javaslat</span></h2>
+  {passed}
+</section>
+{failed}
+{close}
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Ki szavazott a frakciója ellen</span><span class="tag"><a href="../kilogok/index.html">napról napra</a></span></h2>
+  {dis}
+</section>
+{rest}
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>És a te képviselőd?</span></h2>
+  <p class="prose wk">A képviselők oldalán ott van, hogyan szavaztak a legutóbbi ülésnapos héten. <a href="../kepviselom/index.html">Keresd meg a sajátodat</a> a településed nevével, és mentsd el az oldalát.</p>
+</section>
+{cite_html(inp, f'{cycle_dir(inp["cycle"])}het/{week_file(w)}', title, f'{inp["cycle"]}-het-{w["key"]}')}
+{pager}
+""" + page_tail(inp, 1)
+
+
+def build_week_index(inp: dict) -> str:
+    """het/index.html — every sitting week of the cycle, newest first, each with its one-paragraph summary."""
+    weeks = sitting_weeks(inp)
+    rows = "".join(f'<li><a href="{week_file(w)}">{esc(w["label"])}</a><span class="sub">{esc(week_sentence(week_brief(inp, w)))}</span></li>' for w in weeks)
+    return page_head(f'Hétről hétre · {inp["cycle"]}. ciklus · karzat',
+                     f'A {inp["cycle"]}. ciklus ülésnapos hetei közérthetően: mit fogadtak el, mi volt szoros, ki szavazott a frakciója ellen.', 1 + inp["base_depth"]) + \
+        topbar(inp, [("hetek", None)], 1) + f"""
+<div class="hero-h"><h1>Hétről hétre</h1><small class="label" data-kz-text>{hu_num(len(weeks))} ülésnapos hét · a legfrissebb elöl</small></div>
+<p class="lede">Minden hét, amikor az Országgyűlés ülésezett: mit fogadtak el, mi volt szoros, és ki szavazott másképp, mint a frakciója. Minden mondat mögött ott a szavazás, amelyből készült.</p>
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>A hetek</span><span class="tag"><a href="../adatok/heti.csv">CSV</a></span></h2>
+  <ul class="weeklist">{rows}</ul>
+</section>
+{cite_html(inp, f'{cycle_dir(inp["cycle"])}het/index.html', f'Hétről hétre — {inp["cycle"]}. ciklus', f'{inp["cycle"]}-het', csv_href="../adatok/heti.csv")}
+""" + page_tail(inp, 1)
+
+
+def mp_week_block(inp: dict, azon: str) -> str:
+    """On a member's page: the latest sitting week, in a sentence and a short list.
+
+    The week-by-week panel that once opened this page was removed because a week without a roll call showed
+    a row of zeros. This one is a single week and appears only when the member was in at least one roll call
+    of it, so there is never a zero to show."""
+    weeks = sitting_weeks(inp)
+    if inp["closed"] or not weeks:
+        return ""
+    w = weeks[0]
+    days = set(w["days"])
+    mine = [v for v in inp["alignment"]["per_mp"].get(azon, {}).get("votes", []) if inp["by_ts"][v["ts"]]["on_date"] in days]
+    if not mine:
+        return ""
+    cast = sum(1 for v in mine if v["position"] in CAST)
+    against = [v for v in mine if v["align"] == "against"]
+    s = f'{hu_num(len(mine))} szavazásból {hu_num(cast)} alkalommal szavazott' if cast else f'A hét {hu_num(len(mine))} szavazásából egyen sem szavazott'
+    s += ("; mindig a frakciója többségével." if cast and not against and any(v["align"] for v in mine) else
+          f'; {hu_num(len(against))} alkalommal a frakciója többsége ellen.' if against else ".")
+    by_ts = {v["ts"]: v for v in mine}
+    b = week_brief(inp, w)
+    rows = "".join(
+        f'<li><a href="../szavazas/{esc(it["vote"]["slug"])}.html">{esc(cut(it["title"] or it["szam"], 110))}</a>'
+        f'<span class="sub">{esc(POSITION_LABEL.get(by_ts[it["vote"]["ts"]]["position"], by_ts[it["vote"]["ts"]]["position"]))}'
+        f'{" · a frakciója többsége ellen" if by_ts[it["vote"]["ts"]]["align"] == "against" else ""}</span></li>'
+        for it in b["passed"] + b["failed"] if it["vote"]["ts"] in by_ts)
+    return (f'<section class="panel" id="het">{CORNERS}<h2><span data-kz-text>A legutóbbi ülésnapos héten</span>'
+            f'<span class="tag">{esc(w["label"])} · <a href="../het/{week_file(w)}">a hét egésze</a></span></h2>'
+            f'<p class="prose">{esc(s)}</p>' + (f'<ul class="weeklist">{rows}</ul>' if rows else "") + '</section>')
+
 
 
 def build_press_page(inp: dict) -> str:
@@ -10342,6 +10541,9 @@ def build_landing() -> str:
     n_next = len(upcoming_bills(cur)) if cur.get("bill_recs") else 0
     next_line = (f'<p class="mast-next"><a href="mijon/index.html">Mi jön: {hu_num(n_next)} törvényjavaslat vár szavazásra →</a></p>'
                  if n_next else "")
+    wks = sitting_weeks(cur)
+    if wks:
+        next_line = (f'<p class="mast-next"><a href="{cdir}het/{week_file(wks[0])}">A hét a Parlamentben: {esc(wks[0]["label"])} →</a></p>' + next_line)
     page = page_head("karzat — az Országgyűlés szavazásai 1990 óta",
                      f"Az Országgyűlés szavazásai, név szerinti listái és felszólalásai {hu_date(tot['from'])[:4]} óta, ciklusonként: ki hogyan szavazott, mennyi kellett a döntéshez, ki mit mondott. Forrás: parlament.hu Web API.", 0,
                      feeds=[(f"{cdir}feed/kulonvelemeny.xml", f'karzat · különvélemények · {CURRENT_CYCLE}. ciklus'), (f"{cdir}feed/heti.xml", f'karzat · a hét számokban · {CURRENT_CYCLE}. ciklus'),

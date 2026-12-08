@@ -86,6 +86,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 td.withthumb{white-space:nowrap}td.withthumb a{vertical-align:middle}
 /* The quiz: ten fieldsets of four radios. Plain form controls, so a keyboard and a screen reader get them for
    free; the result button is a script's, and appears only when the script does (.filters). */
+.weeklist{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:12px;max-width:78ch}.weeklist li{padding-left:12px;border-left:1px solid var(--border-hi)}.weeklist a,.wk a{text-decoration:underline;text-underline-offset:3px}.weeklist .sub{display:block;color:var(--dim);font-size:13px;margin-top:2px}.weeklist .hero-meta{display:inline;margin-left:6px}
 .quizq{border:1px solid var(--border);margin:0 0 10px;padding:10px 12px;background:rgba(0,0,0,.3);min-width:0}
 .quizq legend{font-family:var(--sans);font-size:15px;color:var(--white);padding:0;float:left;width:100%;line-height:1.4}
 .quizq .sub{clear:both;margin:0;padding:4px 0 8px;font-size:13px;color:var(--dim2)}.quizq .sub a{color:var(--dim);text-decoration:underline;text-decoration-color:var(--border-hi);text-underline-offset:2px}

@@ -4578,6 +4578,81 @@ class TheNewDoors(unittest.TestCase):
             self.assertEqual(nightly.main(["--sitting-days-only", "--quick"]), 0)
             run.assert_not_called()
 
+    def test_the_week_page_counts_what_the_record_counts(self):
+        """het/: every decision of a week lands in exactly one place — passed, failed, or the remainder —
+        and the sentence above the page says the same numbers the panels do."""
+        from scripts.build_site import sitting_weeks, week_brief, week_sentence, press_week, build_week_page, an, FINAL_PREFIX
+        inp = self.inp
+        weeks = sitting_weeks(inp)
+        self.assertEqual(press_week(inp)["week"]["key"], weeks[0]["key"])          # the press page still shows the newest
+        seen = 0
+        for w in weeks:
+            b = week_brief(inp, w)
+            days = set(w["days"])
+            votes = [inp["by_ts"][t] for t in inp["order"] if inp["by_ts"][t]["on_date"] in days]
+            self.assertEqual(len(b["votes"]), len(votes))
+            finals, others = set(), 0
+            for v in votes:
+                mo = v["motions"][0] if v["motions"] else {}
+                out = (mo.get("outcome") or "").lower()
+                if v["kind"] != "dontes" or not out:
+                    continue
+                if out.startswith(FINAL_PREFIX):
+                    finals.add((an.bill_key(mo["iromany"])[0] if mo.get("iromany") else v["ts"], out.endswith("elfogadva")))
+                else:
+                    others += 1
+            self.assertEqual(len(b["passed"]), sum(1 for _, ok in finals if ok), w["key"])
+            self.assertEqual(len(b["failed"]), sum(1 for _, ok in finals if not ok), w["key"])
+            self.assertEqual(sum(b["rest"].values()), others, w["key"])
+            for it in b["passed"]:
+                self.assertTrue(it["vote"]["passed"], "a proposal listed as adopted must be a vote that passed")
+            s = week_sentence(b)
+            if votes:
+                self.assertIn(f"{len(votes)} szavazás volt", s.replace("\u00a0", " "))
+            else:
+                self.assertIn("szavazás nem volt", s)
+                self.assertNotIn(" 0 ", s)
+            page = build_week_page(inp, w)
+            self.assertEqual(page.count('class="lede summary"'), 1)
+            for it in b["passed"] + b["failed"]:
+                self.assertIn(f'../szavazas/{it["vote"]["slug"]}.html', page)
+            seen += len(b["passed"])
+        self.assertGreater(seen, 50)
+
+    def test_a_members_week_is_shown_only_when_there_is_one(self):
+        from scripts.build_site import mp_week_block, sitting_weeks
+        inp = self.inp
+        days = set(sitting_weeks(inp)[0]["days"])
+        shown = 0
+        for azon, rec in list(inp["alignment"]["per_mp"].items())[::9]:
+            mine = [v for v in rec["votes"] if inp["by_ts"][v["ts"]]["on_date"] in days]
+            block = mp_week_block(inp, azon)
+            if not mine:
+                self.assertEqual(block, "")
+                continue
+            shown += 1
+            cast = sum(1 for v in mine if v["position"] in ("igen", "nem", "tartozkodott"))
+            self.assertIn('id="het"', block)
+            self.assertIn(f"{len(mine)} szavazás", block)
+            if cast:
+                self.assertIn(f"{cast} alkalommal szavazott", block)
+            against = sum(1 for v in mine if v["align"] == "against")
+            self.assertEqual("a frakciója többsége ellen." in block, bool(against))
+        self.assertGreater(shown, 5)
+
+    def test_the_weeks_are_on_disk_and_reachable(self):
+        site = ROOT / "site" / "ckl43"
+        if not (site / "het").exists():
+            self.skipTest("site/ is not built")
+        from scripts.build_site import sitting_weeks, week_file
+        weeks = sitting_weeks(self.inp)
+        self.assertEqual({f.name for f in (site / "het").glob("*.html")}, {week_file(w) for w in weeks} | {"index.html"})
+        self.assertIn('href="het/index.html"', (site / "index.html").read_text(encoding="utf-8"))
+        idx = (site / "het" / "index.html").read_text(encoding="utf-8")
+        for w in weeks:
+            self.assertIn(f'href="{week_file(w)}"', idx)
+        self.assertIn(f'ckl43/het/{week_file(weeks[0])}', (ROOT / "site" / "index.html").read_text(encoding="utf-8"))
+
     def test_the_new_pages_are_built_linked_and_keep_nothing(self):
         site = ROOT / "site" / "ckl43"
         if not (site / "kviz" / "index.html").exists():
