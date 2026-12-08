@@ -97,6 +97,9 @@ PAGE_KINDS: dict[str, object] = {
     "committee index": "ckl43/bizottsag/index.html",
     "feed": "ckl43/feed/index.html",
     "kepviselom": "ckl43/kepviselom/index.html",
+    "compare": "ckl43/osszevetes/index.html",
+    "quiz": "ckl43/kviz/index.html",
+    "dissent days": "ckl43/kilogok/index.html",
     "remuneration": "ckl43/javadalmazas/index.html",
     "press": "sajto/index.html",
     "echo": "ckl42/visszhang/index.html",
@@ -144,6 +147,7 @@ COVERS: dict[str, str] = {
     "numbers": "build_numbers_page", "data": "build_data_page",
     "committee": "build_committee_page", "committee index": "build_committee_index",
     "feed": "build_feed_page", "kepviselom": "build_kepviselom_page",
+    "compare": "build_compare_page", "quiz": "build_quiz_page", "dissent days": "build_dissent_days_page",
     "remuneration": "build_remuneration_page", "press": "build_press_page", "echo": "build_echo_page",
     "report": "build_report_page", "search": "build_search_page", "method": "build_method_page",
     "profile": "build_profile_page", "coverage": "build_coverage_page",
@@ -199,6 +203,7 @@ BUDGETS: dict[str, tuple[int, int]] = {
     "mp": (220_000, 8_000),
     "mp index": (420_000, 6_000),                    # 50 portraits, and they are 3 kB each
     "kepviselom": (480_000, 6_000),
+    "dissent days": (220_000, 7_000),                # twelve sitting days of tables; the rest is the CSV
     "vote": (240_000, 7_000), "vote (closed)": (240_000, 7_000),
     "floor year": (200_000, 9_000),
     "switches": (160_000, 7_000),

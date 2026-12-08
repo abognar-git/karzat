@@ -61,6 +61,29 @@ def run(cmd: list[str], *, dry: bool, allow_fail: bool = False) -> int:
     return p.returncode
 
 
+def advisory_command() -> list[str] | None:
+    """The tests that warn and do not gate (see tests.advisory), or None without pytest.
+
+    Under the stdlib runner there are no markers, so every test is a gate there and this has nothing to run."""
+    try:
+        import pytest                                                          # noqa: F401
+    except ImportError:
+        return None
+    return ["-m", "pytest", "-q", "tests", "--ignore", BROWSER_TESTS, "-m", "advisory"]
+
+
+def failed_tests() -> list[str]:
+    """The tests pytest last recorded as failing, so an alert can name them.
+
+    For six nights in December 2026 the alert said only "step failed: ... pytest ..." — the same words
+    every night, for one wrong pattern in one test. An alert that does not say what broke gets skimmed."""
+    try:
+        d = json.loads((ROOT / ".pytest_cache" / "v" / "cache" / "lastfailed").read_text(encoding="utf-8"))
+        return sorted(d)[:12]
+    except Exception:
+        return []
+
+
 def corpus_state() -> tuple[int, str]:
     """(votes listed, newest sitting day) for the current cycle — the two things a sitting changes."""
     if not FRESHNESS.exists():
@@ -94,7 +117,8 @@ def test_commands(quick: bool = False) -> list[list[str]]:
         import pytest, xdist                                                   # noqa: F401
         import os
         n = max(2, (os.cpu_count() or 4) - 2)
-        base = ["-m", "pytest", "-q", "-p", "xdist", "-n", str(n), "tests", "--ignore", BROWSER_TESTS]
+        base = ["-m", "pytest", "-q", "-p", "xdist", "-n", str(n), "tests", "--ignore", BROWSER_TESTS,
+                "-m", "not advisory"]
         if quick:
             # The refresh leaves every untouched page byte-identical (proved against a full build), so the
             # whole-site sweeps are answering a question the refresh cannot have changed: the accessibility
@@ -393,6 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         return _run(args)
     except BaseException as e:
         code = e.code if isinstance(e, SystemExit) else 1
+        _ft = failed_tests() if "pytest" in str(e) else []
+        _named = ("\n\nMegbukott teszt:\n" + "\n".join(_ft)) if _ft else ""
         if args.sns_topic and not args.dry_run and code not in (0, None):
             try:
                 import boto3
@@ -400,13 +426,13 @@ def main(argv: list[str] | None = None) -> int:
                 sess.client("sns", region_name="eu-central-1").publish(
                     TopicArn=args.sns_topic, Subject="karzat: az éjszakai futás elbukott",
                     Message=f"A helyi futás hibára futott: {e}\nAz oldal változatlan maradt. "
-                            f"Napló: ~/Library/Logs/karzat-sync.log")
+                            f"Napló: ~/Library/Logs/karzat-sync.log" + _named)
                 log("failure alert published")
             except Exception as pub:
                 log(f"the failure alert itself failed: {pub}")
         # Always, and whether or not SNS was even configured: the one channel that cannot share the failure.
         if code not in (0, None) and not args.dry_run:
-            warn_locally("az éjszakai futás elbukott", str(e))
+            warn_locally("az éjszakai futás elbukott", (" · ".join(t.split("::")[-1] for t in _ft) + " — " if _ft else "") + str(e))
         raise
 
 
@@ -447,6 +473,25 @@ def warn_locally(subject: str, body: str) -> None:
         esc = body[:180].replace("\\", " ").replace('"', "'").replace("\n", " ")
         subprocess.run(["osascript", "-e",
                         f'display notification "{esc}" with title "karzat" subtitle "{subject}"'],
+                       capture_output=True, timeout=20)
+    except Exception:
+        pass
+
+
+def advisory_alert(args, names: list[str]) -> None:
+    """Say that the site went out with a wording check failing. Never raises: it must not stop the publish."""
+    body = ("Az oldal frissült, de egy figyelmeztető (szövegezési) teszt megbukott:\n" + "\n".join(names)
+            + "\nAz adat kiment; a mondatot érdemes megnézni. Napló: ~/Library/Logs/karzat-sync.log")
+    try:
+        if args.sns_topic:
+            import boto3
+            sess = boto3.Session(profile_name=args.profile) if args.profile else boto3.Session()
+            sess.client("sns", region_name="eu-central-1").publish(
+                TopicArn=args.sns_topic, Subject="karzat: kiment, de egy szövegteszt megbukott", Message=body)
+    except Exception as pub:
+        log(f"the advisory alert failed: {pub}")
+    try:
+        subprocess.run(["osascript", "-e", 'display notification "kiment, de egy szövegteszt megbukott" with title "karzat"'],
                        capture_output=True, timeout=20)
     except Exception:
         pass
@@ -677,6 +722,13 @@ def _run(args: argparse.Namespace) -> int:
         log("open-cycle build: the whole-site sweeps last ran within the week, so only what changed is proved")
     for cmd in test_commands(quick=quick_proof):
         run(py + cmd, dry=dry)
+    # After the gate, the wording checks: they warn and the data still goes out.
+    adv = advisory_command()
+    # pytest exits 5 when no test carries the marker; that is not a failure
+    if adv and run(py + adv, dry=dry, allow_fail=True) not in (0, 5):
+        names = failed_tests()
+        log("advisory tests failed — publishing anyway: " + (", ".join(names) or "see the log above"))
+        advisory_alert(args, names)
     if quick_proof and not dry:
         scoped_link_check()
     run(py + ["-m", "scripts.check_readme"], dry=dry)

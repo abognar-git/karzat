@@ -11,8 +11,31 @@ the environment it was launched in.
 from __future__ import annotations
 
 import functools
+import re
 import shutil
 from pathlib import Path
+
+# How the freshness sentence opens, on every day of every month. The first of a month takes "-jéig"; a
+# pattern that knew only "-ig" passed for five months and then stopped six nights of publishing in
+# December 2026. It lives here so the page test and the property test (which tries every date, not just
+# today's) hold the one pattern between them.
+FRESHNESS_HEAD = re.compile(r"^Szavazások \d{4}\. \w+ (1-jéig|\d+-ig)\.")
+
+
+def advisory(obj):
+    """Mark a test as one that warns and does not stop the nightly publish.
+
+    For checks of wording that follows the calendar or the House's schedule, where a failure means a
+    sentence reads oddly, not that a number is wrong. Four times in two weeks a test of this kind kept
+    correct data off the site for days. The nightly runs these after the gate, and a failure sends the
+    same alert with the test's name, but the data still goes out. Anything that checks a count, a rule
+    or a person stays a gate: never mark one of those.
+    """
+    try:
+        import pytest
+    except ImportError:                 # the stdlib runner has no markers: there every test is a gate
+        return obj
+    return pytest.mark.advisory(obj)
 
 
 @functools.lru_cache(maxsize=1)

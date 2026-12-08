@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from scripts.build_site import SITE_URL, LAZY_ROWS_FILE, LAZY_ROWS_INLINE, directory_row, directory_rows, CURRENT_CYCLE, HERO_BY_CYCLE, HERO_TS, SITE, available_cycles, build, build_assets, build_index, build_landing, composition_on, cycle_dir, site_totals, build_mp_index, build_mp_page, build_person_index, build_person_page, build_vote_page, factions, hemicycle_layout, hu_date, load_inputs, mp_exports, sync_stamp, vote_exports, vote_view
-from tests import node_bin, require_node
+from tests import FRESHNESS_HEAD, advisory, node_bin, require_node
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -345,11 +345,12 @@ class Build(unittest.TestCase):
         for word in ("live", "élő", "real-time"):
             self.assertEqual(freshness_word_hits(self.cyc, self.inp), [])               # freshness contract holds on the page
 
+    @advisory
     def test_freshness_sentence_is_the_contract_sentence(self):
         for page in (self.page, self.cyc):                                    # the landing and the cycle page carry the same sentence
             m = re.search(r'<span class="hu">(.*?)</span>', page)
             self.assertTrue(m)
-            self.assertRegex(m.group(1), r"^Szavazások \d{4}\. \w+ \d+-ig\.")
+            self.assertRegex(m.group(1), FRESHNESS_HEAD)
 
 
 class VotePages(unittest.TestCase):
@@ -3060,6 +3061,22 @@ class NightlyRunsEveryDerivation(unittest.TestCase):
         "derive_first_light",
     }
 
+    def test_wording_checks_warn_and_do_not_gate(self):
+        """Four times in two weeks a wording test kept correct data off the site. The gate now leaves the
+        advisory tests out, runs them afterwards without stopping, and an alert names what failed."""
+        from scripts import nightly
+        gate = nightly.test_commands()[0]
+        if "pytest" in gate:
+            self.assertEqual(gate[gate.index("-m", 2) + 1], "not advisory")
+            adv = nightly.advisory_command()
+            self.assertEqual(adv[-2:], ["-m", "advisory"])
+        src = (ROOT / "scripts" / "nightly.py").read_text(encoding="utf-8")
+        self.assertIn("run(py + adv, dry=dry, allow_fail=True) not in (0, 5)", src)
+        self.assertIn("Megbukott teszt", src)                    # the failure alert names the test
+        # and the marker stays rare: it is for wording, never for a count
+        marked = sum(f.read_text(encoding="utf-8").count("@advisory") for f in (ROOT / "tests").glob("test_*.py"))
+        self.assertLessEqual(marked, 5, "advisory is for calendar wording only — a gate was probably demoted")
+
     def test_a_failed_night_is_not_followed_by_nothing_new(self):
         """A failed run has already synced what was new, so the next night's before equals its after. That
         night must rebuild, not report "nothing new" and clear the warning with the record unpublished."""
@@ -4390,3 +4407,117 @@ class TypeScale(unittest.TestCase):
                 if float(v) not in self.SCALE:
                     off.append(f"{m.group(1).strip()[:60]}: {v}px")
         self.assertEqual(off, [], "a size off the scale — pick the nearest step")
+
+
+class TheNewDoors(unittest.TestCase):
+    """December 2026: compare two members, the quiz, dissenters day by day, a topic beside "who is my MP".
+
+    All four are counted in the reader's browser from files the site already publishes, so the checks here are
+    of the files and the rules: that the matrix is the roll-call store and nothing else, that the quiz picks
+    its questions by rule, that the day page agrees with the dissent record, and that none of it stores anything."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.inp = load_inputs()
+
+    def test_the_matrix_is_the_store_turned_sideways(self):
+        from scripts.build_site import vote_matrix
+        m, st = vote_matrix(self.inp), self.inp["store"]
+        self.assertEqual(len(m["members"]), len(st["members"]))
+        self.assertEqual(len(m["votes"]), len(m["positions"]))
+        self.assertTrue(all(len(r) == len(m["members"]) for r in m["positions"]))
+        col = {row[0]: i for i, row in enumerate(m["members"])}
+        slug_ts = {v["slug"]: ts for ts, v in self.inp["by_ts"].items()}
+        cells = 0
+        for (slug, *_), line in zip(m["votes"], m["positions"]):
+            ts = slug_ts[slug]
+            self.assertNotEqual(self.inp["by_ts"][ts].get("kind"), "jelenlet", "a quorum check is not a position")
+            rows = st["positions"][ts]
+            for azon, _f, code in rows:
+                self.assertEqual(line[col[azon]], code)
+                cells += 1
+            self.assertEqual(sum(1 for c in line if c != "-"), len({a for a, _f, _c in rows}))   # nobody invented
+        self.assertGreater(cells, 50_000)
+
+    def test_the_comparison_agrees_with_the_cohesion_pairs(self):
+        """Two implementations of one count, in two languages: the page's rule, redone here in Python on the
+        matrix, has to give what the cohesion analysis gives for the same pair from the store."""
+        from scripts.build_site import vote_matrix
+        m = vote_matrix(self.inp)
+        col = {row[0]: i for i, row in enumerate(m["members"])}
+        per = self.inp["alignment"]["per_mp"]
+        a, b = [z for z in col if (per.get(z) or {}).get("cast", 0) > 300][:2]
+        cast = set("int")
+        both = sum(1 for r in m["positions"] if r[col[a]] in cast and r[col[b]] in cast)
+        st = self.inp["store"]
+        want = 0
+        for ts, rows in st["positions"].items():
+            if self.inp["by_ts"][ts].get("kind") == "jelenlet":
+                continue
+            got = {z: c for z, _f, c in rows}
+            want += 1 if got.get(a) in cast and got.get(b) in cast else 0
+        self.assertEqual(both, want)
+        self.assertGreater(both, 100)
+
+    def test_the_quiz_picks_by_rule(self):
+        from scripts.build_site import QUIZ_N, build_quiz_page, quiz_questions
+        qs = quiz_questions(self.inp)
+        self.assertTrue(3 <= len(qs) <= QUIZ_N)
+        self.assertEqual(len({q["iromany"] for q in qs}), len(qs), "one question per bill")
+        for q in qs:
+            self.assertTrue(q["iromany"].startswith("T/"))
+            self.assertGreaterEqual(len(set(q["plur"].values())), 2, "a vote every faction agreed on asks nothing")
+            self.assertTrue(q["title"])
+        page = build_quiz_page(self.inp)
+        self.assertEqual(page.count('class="quizq"'), len(qs))
+        self.assertEqual(page.count('value="" checked'), len(qs))          # "kihagyom" is the default: no answer is put in a mouth
+        self.assertIn("játék, nem mérés", page)
+        for q in qs:                                                        # every link on it goes somewhere
+            self.assertIn(f'../szavazas/{q["slug"]}.html', page)
+
+    def test_the_day_page_is_the_dissent_record(self):
+        from scripts.build_site import DISSENT_DAYS_SHOWN, build_dissent_days_page, dissent_days, dissent_events
+        days = dissent_days(self.inp)
+        total = sum(len(e["dissents"]) for e in dissent_events(self.inp))
+        self.assertEqual(sum(len(m["votes"]) for d in days for m in d["members"]), total)
+        self.assertEqual([d["date"] for d in days], sorted((d["date"] for d in days), reverse=True))
+        page = build_dissent_days_page(self.inp)
+        self.assertEqual(page.count('<section class="panel" id="d'), min(len(days), DISSENT_DAYS_SHOWN))
+        self.assertIn(f"{total:,}".replace(",", " ") + " különvélemény", page)   # the whole cycle's count, though the page shows the last days
+        self.assertIn("../adatok/kulonvelemenyek.csv", page)
+
+    def test_the_new_pages_are_built_linked_and_keep_nothing(self):
+        site = ROOT / "site" / "ckl43"
+        if not (site / "kviz" / "index.html").exists():
+            self.skipTest("site/ is not built")
+        cyc = (site / "index.html").read_text(encoding="utf-8")
+        for leaf in ("osszevetes", "kviz", "kilogok"):
+            self.assertTrue((site / leaf / "index.html").exists())
+            self.assertIn(f'href="{leaf}/index.html"', cyc, f"{leaf} is built and nothing links to it")
+            self.assertIn("../../assets/karzat.css", (site / leaf / "index.html").read_text(encoding="utf-8"))
+        self.assertTrue((site / "adatok" / "matrix.json").exists())
+        km = (site / "kepviselom" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="topic"', km)
+        js = build_assets()["karzat.js"]
+        self.assertIn("data-azon", js)                                       # the topic field reads the members the town field found
+        for word in ("sessionStorage", "localStorage", "document.cookie", "indexedDB"):
+            self.assertNotIn(word, js)                                       # the quiz says "semmit nem tárolunk"
+
+    def test_every_ready_made_question_runs(self):
+        """A button that raises an error is worse than no button, and nothing else executes these."""
+        try:
+            import duckdb
+        except ImportError:
+            self.skipTest("duckdb is not installed")
+        from scripts.build_site import SQL_EXAMPLES
+        pq = ROOT / "site" / "adatok"
+        tables = sorted(p.stem for p in pq.glob("*.parquet"))
+        if len(tables) < 5:
+            self.skipTest("the Parquet export is not built")
+        con = duckdb.connect()
+        for t in tables:
+            con.execute(f"CREATE VIEW {t} AS SELECT * FROM '{pq / (t + '.parquet')}'")
+        self.assertEqual(len({t for t, _ in SQL_EXAMPLES}), len(SQL_EXAMPLES), "two buttons with one label")
+        for title, q in SQL_EXAMPLES:
+            rows = con.execute(q).fetchall()
+            self.assertTrue(rows, f"the example “{title}” returns nothing")

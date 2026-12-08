@@ -51,7 +51,7 @@ from karzat.majority import Rule, Tally, base_of, evaluate, needed, needed_for_b
 # `cut(t, n)` would pass the TestCase as the first argument. It cost one run to remember.
 from scripts.build_site import cut, esc, file_size, hu_dec, hu_num
 from scripts.derive_parquet import first_bill
-from tests import node_bin, require_node
+from tests import FRESHNESS_HEAD, node_bin, require_node
 
 # Deterministic and quick enough to sit in the ordinary suite; a seed means a failure found on CI can be
 # reproduced here rather than described.
@@ -708,6 +708,10 @@ class CurrencyIsClaimedOnlyOnEvidence(unittest.TestCase):
         from karzat.freshness import assess
         days, newest, sync, now = world
         f = assess(sitting_days=days, newest_vote_at=newest, last_sync_at=sync, now=now)
+        # every date, not only today's: the page test reads one day's sentence, and the first of a month
+        # ("1-jéig") is a day it meets twelve times a year
+        if f.sentence_hu.startswith("Szavazások"):
+            self.assertRegex(f.sentence_hu, FRESHNESS_HEAD)
         for sentence in (f.sentence_hu, f.sentence_en):
             self.assertTrue(sentence.strip(), f"status {f.status} produced no sentence")
             if f.latest_sitting_day is None:

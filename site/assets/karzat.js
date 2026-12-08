@@ -548,12 +548,141 @@
     if (!hits.length) { out.innerHTML = '<div class="hero-meta">Nincs ilyen település a választókerületi mellékletben.</div>'; return; }
     out.innerHTML = note + hits.map(function(k){
       var name = k[1], list = data[name] || [];
-      var parts = list.map(function(o){ var key = o[0] + '-' + o[1], mp = map[key], who = mp ? (mp[0] ? '<a href="../kepviselo/' + esc(mp[0]) + '.html">' + esc(mp[1]) + '</a>' : esc(mp[1])) + (mp[2] ? ' (' + esc(mp[2]) + ')' : '') : '—';
+      var parts = list.map(function(o){ var key = o[0] + '-' + o[1], mp = map[key], who = mp ? (mp[0] ? '<a data-azon="' + esc(mp[0]) + '" href="../kepviselo/' + esc(mp[0]) + '.html">' + esc(mp[1]) + '</a>' : esc(mp[1])) + (mp[2] ? ' (' + esc(mp[2]) + ')' : '') : '—';
         return esc(o[0]) + ' ' + o[1] + '. OEVK → ' + who + (o[2] ? ' <span class="sub">csak a település egy része — a cím dönt</span>' : ''); });
       return '<div class="townhit"><b>' + esc(name) + '</b>' + (list.length > 1 ? ' <span class="sub">több választókerület, utcák szerint — a cím dönt</span>' : '') + '<ul>' + parts.map(function(p){ return '<li>' + p + '</li>'; }).join('') + '</ul></div>'; }).join('');
   }
   q.addEventListener('input', function(){ syncUrl(); load(render); });
   if (location.search) { var m = /[?&]t=([^&]+)/.exec(location.search); if (m) { q.value = decodeURIComponent(m[1].replace(/\+/g, ' ')); load(render); } }
+})();
+
+
+(function(){
+  // kepviselom/index.html, the second field: once the settlement has named a member, "what did they vote on …".
+  // It reads that member's own file (kepviselo/<azon>.json, the same one the page offers for download) and filters
+  // the titles in the page. JS_TOWN marks the members it found with data-azon; this only reads those.
+  var q = document.getElementById('topic'), out = document.getElementById('topicres'), res = document.getElementById('townres'); if (!q || !out || !res) return;
+  function fold(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function slug(ts){ return ts.slice(0, 10).replace(/\./g, '-') + 'T' + ts.slice(11).replace(/:/g, '-'); }
+  var cache = {}, MAXMP = 4, MAXROWS = 40, timer = null;
+  function get(azon, cb){
+    if (cache[azon] !== undefined) return cb(cache[azon]);
+    var x = new XMLHttpRequest(); x.open('GET', '../kepviselo/' + encodeURIComponent(azon) + '.json');
+    x.onload = function(){ var v = null; try { v = JSON.parse(x.responseText); } catch (e) { v = null; } cache[azon] = v; cb(v); };
+    x.onerror = function(){ cache[azon] = null; cb(null); }; x.send();
+  }
+  function render(){
+    var t = fold(q.value);
+    if (t.length < 3) { out.innerHTML = ''; return; }
+    var seen = {}, mps = [];
+    [].forEach.call(res.querySelectorAll('a[data-azon]'), function(a){ var z = a.getAttribute('data-azon'); if (!seen[z]) { seen[z] = 1; mps.push(z); } });
+    if (!mps.length) { out.innerHTML = '<div class="hero-meta">Előbb add meg fent a települést vagy az irányítószámot: abból derül ki, ki a képviselőd.</div>'; return; }
+    if (mps.length > MAXMP) { out.innerHTML = '<div class="hero-meta">' + mps.length + ' képviselő felel meg a keresésnek. Szűkítsd a települést (Budapesten a kerületet), és utána keress témára.</div>'; return; }
+    var left = mps.length, parts = {};
+    mps.forEach(function(z){ get(z, function(d){
+      if (!d || !d.votes) parts[z] = '<div class="townhit">Ennek a képviselőnek a szavazatai nem töltődtek be.</div>';
+      else {
+        var hits = d.votes.filter(function(v){ return v.title && fold((v.iromany || '') + ' ' + v.title).indexOf(t) >= 0; }).reverse();
+        var rows = hits.slice(0, MAXROWS).map(function(v){ return '<li><a href="../szavazas/' + esc(slug(v.ts)) + '.html">' + esc((v.iromany ? v.iromany + ' · ' : '') + v.title) + '</a> <span class="sub">' + esc(v.date) + '</span> — <b>' + esc(v.position_label || v.position) + '</b>' +
+          (v.align === 'against' ? ' <span class="sub">a frakciója többsége ellen</span>' : '') + '</li>'; }).join('');
+        parts[z] = '<div class="townhit"><b>' + esc(d.mp.name) + '</b> (' + esc(d.mp.faction || '—') + ') — ' + (hits.length ? hits.length + ' szavazás, amelynek a címében szerepel: „' + esc(q.value.trim()) + '”' : 'nincs olyan szavazás, amelynek a címében ez szerepel') +
+          (hits.length ? '<ul>' + rows + '</ul>' + (hits.length > MAXROWS ? '<span class="sub">A legutóbbi ' + MAXROWS + ' látszik. Mind: <a href="../kepviselo/' + esc(z) + '.html">a képviselő lapján</a>.</span>' : '') : '') + '</div>';
+      }
+      if (--left === 0) out.innerHTML = mps.map(function(m){ return parts[m]; }).join('') + '<div class="hero-meta">A keresés a szavazás tárgyának hivatalos címében keres, nem a törvény szövegében. Egy téma más szóval is szerepelhet.</div>';
+    }); });
+  }
+  function later(){ clearTimeout(timer); timer = setTimeout(render, 250); }
+  q.addEventListener('input', later);
+  var town = document.getElementById('town'); if (town) town.addEventListener('input', function(){ if (q.value) setTimeout(render, 700); });
+  var m = /[?&]k=([^&]+)/.exec(location.search); if (m) { q.value = decodeURIComponent(m[1].replace(/\+/g, ' ')); setTimeout(render, 900); }
+})();
+
+
+(function(){
+  // osszevetes/ and kviz/: both read adatok/matrix.json — one string per roll call, one character per member —
+  // once, on first use, and count in the page. Nothing is sent anywhere and nothing is kept: a reload forgets it.
+  var cmpA = document.getElementById('cmpa'), cmpB = document.getElementById('cmpb'), cmpOut = document.getElementById('cmpout');
+  var quiz = document.getElementById('quiz'), quizGo = document.getElementById('quizgo'), quizOut = document.getElementById('quizout');
+  if (!(cmpA && cmpB && cmpOut) && !(quiz && quizGo && quizOut)) return;
+  var LAB = {i:'igen', n:'nem', t:'tartózkodott', j:'jelen, nem szavazott', s:'nem szavazott', h:'bejelentett hiányzó', v:'igazoltan távol', '-':'nem volt a névsorban'};
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function cast(c){ return c === 'i' || c === 'n' || c === 't'; }
+  function pct(a, b){ return b ? String(Math.round(1000 * a / b) / 10).replace('.', ',') + '%' : '—'; }
+  function hudate(d){ var m = ['január','február','március','április','május','június','július','augusztus','szeptember','október','november','december']; return d.slice(0, 4) + '. ' + m[+d.slice(5, 7) - 1] + ' ' + (+d.slice(8, 10)) + '.'; }
+  var M = null, waiting = [], failed = false;
+  function load(cb, out){
+    if (M) return cb();
+    waiting.push(cb);
+    if (waiting.length > 1) return;
+    out.innerHTML = '<div class="hero-meta">Az adat betöltése…</div>';
+    var x = new XMLHttpRequest(); x.open('GET', '../adatok/matrix.json');
+    x.onload = function(){ try { M = JSON.parse(x.responseText); } catch (e) { M = null; }
+      if (!M || !M.positions) { failed = true; out.innerHTML = '<div class="hero-meta">Az adat nem töltődött be. Töltsd újra az oldalt.</div>'; waiting = []; return; }
+      M.col = {}; M.members.forEach(function(m, i){ M.col[m[0]] = i; });
+      M.row = {}; M.votes.forEach(function(v, k){ M.row[v[0]] = k; });
+      var w = waiting; waiting = []; w.forEach(function(f){ f(); }); };
+    x.onerror = function(){ failed = true; waiting = []; out.innerHTML = '<div class="hero-meta">Az adat nem töltődött be. Töltsd újra az oldalt.</div>'; };
+    x.send();
+  }
+
+  if (cmpA && cmpB && cmpOut) (function(){
+    var MAX = 150;
+    function render(){
+      var a = cmpA.value, b = cmpB.value;
+      if (history.replaceState) history.replaceState(null, '', a || b ? '?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b) : location.pathname);
+      if (!a || !b) { cmpOut.innerHTML = ''; return; }
+      if (a === b) { cmpOut.innerHTML = '<div class="hero-meta">Ugyanazt a képviselőt választottad kétszer.</div>'; return; }
+      load(function(){
+        var ia = M.col[a], ib = M.col[b];
+        if (ia == null || ib == null) { cmpOut.innerHTML = '<div class="hero-meta">Ez a képviselő nincs a ciklus névsorában.</div>'; return; }
+        var both = 0, same = 0, diff = [];
+        for (var k = 0; k < M.positions.length; k++) {
+          var ca = M.positions[k].charAt(ia), cb = M.positions[k].charAt(ib);
+          if (cast(ca) && cast(cb)) { both++; if (ca === cb) same++; else diff.push(k); }
+        }
+        var na = M.members[ia], nb = M.members[ib];
+        var head = '<p class="prose"><b>' + esc(na[1]) + '</b> (' + esc(na[2] || '—') + ') és <b>' + esc(nb[1]) + '</b> (' + esc(nb[2] || '—') + ') ' +
+          (both ? both + ' szavazáson adott le egyszerre szavazatot. Ebből ' + same + ' alkalommal szavaztak ugyanúgy (' + pct(same, both) + '), ' + diff.length + ' alkalommal eltérően.'
+                : 'egyetlen szavazáson sem adott le egyszerre szavazatot, tehát nincs mit összevetni.') + '</p>';
+        if (both && both < 20) head += '<div class="hero-meta">Kevés a közös szavazás: ebből az arányból nem érdemes következtetni.</div>';
+        var rows = diff.slice().reverse().slice(0, MAX).map(function(k){ var v = M.votes[k];
+          return '<tr><td class="ts mono">' + esc(hudate(v[1])) + '</td><td><a href="../szavazas/' + esc(v[0]) + '.html">' + esc((v[2] ? v[2] + ' · ' : '') + (v[3] || 'szavazás')) + '</a></td><td>' +
+            esc(LAB[M.positions[k].charAt(ia)]) + '</td><td>' + esc(LAB[M.positions[k].charAt(ib)]) + '</td></tr>'; }).join('');
+        cmpOut.innerHTML = head + (diff.length ? '<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Nap</th><th scope="col">Szavazás</th><th scope="col">' + esc(na[1]) + '</th><th scope="col">' + esc(nb[1]) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+          (diff.length > MAX ? '<div class="hero-meta">A legutóbbi ' + MAX + ' eltérés látszik a ' + diff.length + '-ból/-ből.</div>' : '') : '');
+      }, cmpOut);
+    }
+    cmpA.addEventListener('change', render); cmpB.addEventListener('change', render);
+    var qa = /[?&]a=([^&]*)/.exec(location.search), qb = /[?&]b=([^&]*)/.exec(location.search);
+    if (qa && qb) { cmpA.value = decodeURIComponent(qa[1]); cmpB.value = decodeURIComponent(qb[1]); if (cmpA.value && cmpB.value) render(); }
+  })();
+
+  if (quiz && quizGo && quizOut) quizGo.addEventListener('click', function(){
+    var qs = [].slice.call(quiz.querySelectorAll('.quizq')), ans = [];
+    qs.forEach(function(f){ var r = f.querySelector('input:checked'); if (r && r.value) { var pl = {}; try { pl = JSON.parse(f.getAttribute('data-plur')) || {}; } catch (e) {} ans.push({slug: f.getAttribute('data-slug'), a: r.value, plur: pl}); } });
+    if (ans.length < 3) { quizOut.innerHTML = '<div class="hero-meta">Legalább három szavazásra válaszolj, különben nincs mit összevetni.</div>'; return; }
+    load(function(){
+      var fac = {}, order = [];
+      ans.forEach(function(q){ for (var f in q.plur) { if (!q.plur[f]) continue; if (!fac[f]) { fac[f] = {same: 0, n: 0}; order.push(f); } fac[f].n++; if (q.plur[f] === q.a) fac[f].same++; } });
+      order.sort(function(x, y){ return fac[y].same / fac[y].n - fac[x].same / fac[x].n || (x < y ? -1 : 1); });
+      var people = [];
+      M.members.forEach(function(m, j){ var n = 0, same = 0;
+        ans.forEach(function(q){ var k = M.row[q.slug]; if (k == null) return; var c = M.positions[k].charAt(j); if (cast(c)) { n++; if (c === q.a) same++; } });
+        if (n * 4 >= ans.length * 3 && n) people.push({m: m, n: n, same: same}); });
+      people.sort(function(x, y){ return y.same / y.n - x.same / x.n || y.n - x.n || x.m[1].localeCompare(y.m[1], 'hu'); });
+      function prow(p){ return '<tr><td><a href="../kepviselo/' + esc(p.m[0]) + '.html">' + esc(p.m[1]) + '</a></td><td>' + esc(p.m[2] || '—') + '</td><td class="num mono">' + p.same + ' / ' + p.n + '</td><td class="num mono">' + pct(p.same, p.n) + '</td></tr>'; }
+      var top = people.slice(0, 8), tail = people.slice(-3).reverse();
+      quizOut.innerHTML = '<p class="prose">' + ans.length + ' szavazásra válaszoltál. Így szavaztak hozzád képest a frakciók többségei:</p>' +
+        '<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Frakció</th><th scope="col" class="num">Egyezés</th><th scope="col" class="num">Arány</th></tr></thead><tbody>' +
+        order.map(function(f){ return '<tr><td>' + esc(f) + '</td><td class="num mono">' + fac[f].same + ' / ' + fac[f].n + '</td><td class="num mono">' + pct(fac[f].same, fac[f].n) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<p class="prose">A hozzád legközelebb szavazó képviselők' + (top.length && top[top.length - 1].same === top[top.length - 1].n ? ' (többen is teljesen egyeznek veled; a sorrend köztük névsor szerinti)' : '') + ':</p>' +
+        '<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Képviselő</th><th scope="col">Frakció</th><th scope="col" class="num">Egyezés</th><th scope="col" class="num">Arány</th></tr></thead><tbody>' + top.map(prow).join('') + '</tbody></table></div>' +
+        (people.length > 11 ? '<p class="prose">És akik a legtöbbször szavaztak másképp:</p><div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Képviselő</th><th scope="col">Frakció</th><th scope="col" class="num">Egyezés</th><th scope="col" class="num">Arány</th></tr></thead><tbody>' + tail.map(prow).join('') + '</tbody></table></div>' : '') +
+        '<div class="hero-meta prose">Az egyezés csak azokon a szavazásokon számít, ahol a képviselő ténylegesen igennel, nemmel vagy tartózkodással szavazott. ' + ans.length + ' szavazás kevés: ez játék, nem mérés.</div>';
+      if (quizOut.scrollIntoView) quizOut.scrollIntoView({block: 'nearest'});
+    }, quizOut);
+  });
 })();
 
 

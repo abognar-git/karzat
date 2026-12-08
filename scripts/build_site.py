@@ -816,6 +816,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 .portrait.hero{width:72px;height:96px}.portrait.thumb{width:27px;height:36px;vertical-align:middle;margin-right:8px;display:inline-block}.portrait.insp{width:48px;height:64px;float:left;margin:2px 12px 4px 0}
 .hero-h.withpic{align-items:flex-start;gap:14px}.hero-h.withpic>div{min-width:0}.hero-h.withpic h1{margin-top:2px}.hero-h.withpic .hero-meta{margin-top:6px}
 td.withthumb{white-space:nowrap}td.withthumb a{vertical-align:middle}
+/* The quiz: ten fieldsets of four radios. Plain form controls, so a keyboard and a screen reader get them for
+   free; the result button is a script's, and appears only when the script does (.filters). */
+.quizq{border:1px solid var(--border);margin:0 0 10px;padding:10px 12px;background:rgba(0,0,0,.3);min-width:0}
+.quizq legend{font-family:var(--sans);font-size:15px;color:var(--white);padding:0;float:left;width:100%;line-height:1.4}
+.quizq .sub{clear:both;margin:0;padding:4px 0 8px;font-size:13px;color:var(--dim2)}.quizq .sub a{color:var(--dim);text-decoration:underline;text-decoration-color:var(--border-hi);text-underline-offset:2px}
+.quizr{display:flex;flex-wrap:wrap;gap:6px 18px}.quizr label{font-family:var(--sans);font-size:15px;color:var(--text);display:inline-flex;align-items:center;gap:6px;min-height:26px;cursor:pointer}
+.quizr input{accent-color:var(--white);width:16px;height:16px;margin:0}
 .townhit{font-family:var(--sans);font-size:13px;color:var(--text);margin:8px 0;padding:8px 10px;border:1px solid var(--border);background:rgba(0,0,0,.3)}.townhit ul{margin:4px 0 0 18px;padding:0}.townhit .sub{color:var(--dim2);font-size:13px}
 @media print{.portrait{filter:grayscale(1)}}
 h1{margin:0;font-size:40px;font-weight:300;letter-spacing:-.03em;color:var(--white);line-height:1.05}
@@ -1042,7 +1049,7 @@ a.seat{text-decoration:none}
 .doors > :nth-last-child(2):nth-child(3n+1) ~ *{grid-column:3}
 .door{display:flex;flex-direction:column;color:inherit;text-decoration:none;min-height:150px}
 .door p{color:var(--dim);font-size:13px;margin:0 0 12px;line-height:1.5}
-.door .row{display:flex;gap:8px;margin-top:auto}.door .row input{flex:1 1 auto;min-width:0;border:1px solid var(--dim3);background:rgba(0,0,0,.4);color:var(--text);padding:7px 10px;font-family:var(--mono);font-size:13px}
+.door .row{display:flex;gap:8px;margin-top:auto}.door .row+.row{margin-top:8px}.door .row input{flex:1 1 auto;min-width:0;border:1px solid var(--dim3);background:rgba(0,0,0,.4);color:var(--text);padding:7px 10px;font-family:var(--mono);font-size:13px}
 .door .row input::placeholder{color:var(--dim2)}
 .door .row button{border:1px solid var(--border);background:transparent;color:var(--dim2);padding:6px 12px;font-family:var(--mono);font-size:11px;letter-spacing:.15em;text-transform:uppercase;cursor:pointer}
 .door .row button:hover,.door .row button:focus-visible{color:var(--white);border-color:var(--border-hi)}
@@ -2041,12 +2048,143 @@ JS_TOWN = """
     if (!hits.length) { out.innerHTML = '<div class="hero-meta">Nincs ilyen település a választókerületi mellékletben.</div>'; return; }
     out.innerHTML = note + hits.map(function(k){
       var name = k[1], list = data[name] || [];
-      var parts = list.map(function(o){ var key = o[0] + '-' + o[1], mp = map[key], who = mp ? (mp[0] ? '<a href="../kepviselo/' + esc(mp[0]) + '.html">' + esc(mp[1]) + '</a>' : esc(mp[1])) + (mp[2] ? ' (' + esc(mp[2]) + ')' : '') : '—';
+      var parts = list.map(function(o){ var key = o[0] + '-' + o[1], mp = map[key], who = mp ? (mp[0] ? '<a data-azon="' + esc(mp[0]) + '" href="../kepviselo/' + esc(mp[0]) + '.html">' + esc(mp[1]) + '</a>' : esc(mp[1])) + (mp[2] ? ' (' + esc(mp[2]) + ')' : '') : '—';
         return esc(o[0]) + ' ' + o[1] + '. OEVK → ' + who + (o[2] ? ' <span class="sub">csak a település egy része — a cím dönt</span>' : ''); });
       return '<div class="townhit"><b>' + esc(name) + '</b>' + (list.length > 1 ? ' <span class="sub">több választókerület, utcák szerint — a cím dönt</span>' : '') + '<ul>' + parts.map(function(p){ return '<li>' + p + '</li>'; }).join('') + '</ul></div>'; }).join('');
   }
   q.addEventListener('input', function(){ syncUrl(); load(render); });
   if (location.search) { var m = /[?&]t=([^&]+)/.exec(location.search); if (m) { q.value = decodeURIComponent(m[1].replace(/\\+/g, ' ')); load(render); } }
+})();
+"""
+
+JS_MATRIX = """
+(function(){
+  // osszevetes/ and kviz/: both read adatok/matrix.json — one string per roll call, one character per member —
+  // once, on first use, and count in the page. Nothing is sent anywhere and nothing is kept: a reload forgets it.
+  var cmpA = document.getElementById('cmpa'), cmpB = document.getElementById('cmpb'), cmpOut = document.getElementById('cmpout');
+  var quiz = document.getElementById('quiz'), quizGo = document.getElementById('quizgo'), quizOut = document.getElementById('quizout');
+  if (!(cmpA && cmpB && cmpOut) && !(quiz && quizGo && quizOut)) return;
+  var LAB = {i:'igen', n:'nem', t:'tartózkodott', j:'jelen, nem szavazott', s:'nem szavazott', h:'bejelentett hiányzó', v:'igazoltan távol', '-':'nem volt a névsorban'};
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function cast(c){ return c === 'i' || c === 'n' || c === 't'; }
+  function pct(a, b){ return b ? String(Math.round(1000 * a / b) / 10).replace('.', ',') + '%' : '—'; }
+  function hudate(d){ var m = ['január','február','március','április','május','június','július','augusztus','szeptember','október','november','december']; return d.slice(0, 4) + '. ' + m[+d.slice(5, 7) - 1] + ' ' + (+d.slice(8, 10)) + '.'; }
+  var M = null, waiting = [], failed = false;
+  function load(cb, out){
+    if (M) return cb();
+    waiting.push(cb);
+    if (waiting.length > 1) return;
+    out.innerHTML = '<div class="hero-meta">Az adat betöltése…</div>';
+    var x = new XMLHttpRequest(); x.open('GET', '../adatok/matrix.json');
+    x.onload = function(){ try { M = JSON.parse(x.responseText); } catch (e) { M = null; }
+      if (!M || !M.positions) { failed = true; out.innerHTML = '<div class="hero-meta">Az adat nem töltődött be. Töltsd újra az oldalt.</div>'; waiting = []; return; }
+      M.col = {}; M.members.forEach(function(m, i){ M.col[m[0]] = i; });
+      M.row = {}; M.votes.forEach(function(v, k){ M.row[v[0]] = k; });
+      var w = waiting; waiting = []; w.forEach(function(f){ f(); }); };
+    x.onerror = function(){ failed = true; waiting = []; out.innerHTML = '<div class="hero-meta">Az adat nem töltődött be. Töltsd újra az oldalt.</div>'; };
+    x.send();
+  }
+
+  if (cmpA && cmpB && cmpOut) (function(){
+    var MAX = 150;
+    function render(){
+      var a = cmpA.value, b = cmpB.value;
+      if (history.replaceState) history.replaceState(null, '', a || b ? '?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b) : location.pathname);
+      if (!a || !b) { cmpOut.innerHTML = ''; return; }
+      if (a === b) { cmpOut.innerHTML = '<div class="hero-meta">Ugyanazt a képviselőt választottad kétszer.</div>'; return; }
+      load(function(){
+        var ia = M.col[a], ib = M.col[b];
+        if (ia == null || ib == null) { cmpOut.innerHTML = '<div class="hero-meta">Ez a képviselő nincs a ciklus névsorában.</div>'; return; }
+        var both = 0, same = 0, diff = [];
+        for (var k = 0; k < M.positions.length; k++) {
+          var ca = M.positions[k].charAt(ia), cb = M.positions[k].charAt(ib);
+          if (cast(ca) && cast(cb)) { both++; if (ca === cb) same++; else diff.push(k); }
+        }
+        var na = M.members[ia], nb = M.members[ib];
+        var head = '<p class="prose"><b>' + esc(na[1]) + '</b> (' + esc(na[2] || '—') + ') és <b>' + esc(nb[1]) + '</b> (' + esc(nb[2] || '—') + ') ' +
+          (both ? both + ' szavazáson adott le egyszerre szavazatot. Ebből ' + same + ' alkalommal szavaztak ugyanúgy (' + pct(same, both) + '), ' + diff.length + ' alkalommal eltérően.'
+                : 'egyetlen szavazáson sem adott le egyszerre szavazatot, tehát nincs mit összevetni.') + '</p>';
+        if (both && both < 20) head += '<div class="hero-meta">Kevés a közös szavazás: ebből az arányból nem érdemes következtetni.</div>';
+        var rows = diff.slice().reverse().slice(0, MAX).map(function(k){ var v = M.votes[k];
+          return '<tr><td class="ts mono">' + esc(hudate(v[1])) + '</td><td><a href="../szavazas/' + esc(v[0]) + '.html">' + esc((v[2] ? v[2] + ' · ' : '') + (v[3] || 'szavazás')) + '</a></td><td>' +
+            esc(LAB[M.positions[k].charAt(ia)]) + '</td><td>' + esc(LAB[M.positions[k].charAt(ib)]) + '</td></tr>'; }).join('');
+        cmpOut.innerHTML = head + (diff.length ? '<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Nap</th><th scope="col">Szavazás</th><th scope="col">' + esc(na[1]) + '</th><th scope="col">' + esc(nb[1]) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+          (diff.length > MAX ? '<div class="hero-meta">A legutóbbi ' + MAX + ' eltérés látszik a ' + diff.length + '-ból/-ből.</div>' : '') : '');
+      }, cmpOut);
+    }
+    cmpA.addEventListener('change', render); cmpB.addEventListener('change', render);
+    var qa = /[?&]a=([^&]*)/.exec(location.search), qb = /[?&]b=([^&]*)/.exec(location.search);
+    if (qa && qb) { cmpA.value = decodeURIComponent(qa[1]); cmpB.value = decodeURIComponent(qb[1]); if (cmpA.value && cmpB.value) render(); }
+  })();
+
+  if (quiz && quizGo && quizOut) quizGo.addEventListener('click', function(){
+    var qs = [].slice.call(quiz.querySelectorAll('.quizq')), ans = [];
+    qs.forEach(function(f){ var r = f.querySelector('input:checked'); if (r && r.value) { var pl = {}; try { pl = JSON.parse(f.getAttribute('data-plur')) || {}; } catch (e) {} ans.push({slug: f.getAttribute('data-slug'), a: r.value, plur: pl}); } });
+    if (ans.length < 3) { quizOut.innerHTML = '<div class="hero-meta">Legalább három szavazásra válaszolj, különben nincs mit összevetni.</div>'; return; }
+    load(function(){
+      var fac = {}, order = [];
+      ans.forEach(function(q){ for (var f in q.plur) { if (!q.plur[f]) continue; if (!fac[f]) { fac[f] = {same: 0, n: 0}; order.push(f); } fac[f].n++; if (q.plur[f] === q.a) fac[f].same++; } });
+      order.sort(function(x, y){ return fac[y].same / fac[y].n - fac[x].same / fac[x].n || (x < y ? -1 : 1); });
+      var people = [];
+      M.members.forEach(function(m, j){ var n = 0, same = 0;
+        ans.forEach(function(q){ var k = M.row[q.slug]; if (k == null) return; var c = M.positions[k].charAt(j); if (cast(c)) { n++; if (c === q.a) same++; } });
+        if (n * 4 >= ans.length * 3 && n) people.push({m: m, n: n, same: same}); });
+      people.sort(function(x, y){ return y.same / y.n - x.same / x.n || y.n - x.n || x.m[1].localeCompare(y.m[1], 'hu'); });
+      function prow(p){ return '<tr><td><a href="../kepviselo/' + esc(p.m[0]) + '.html">' + esc(p.m[1]) + '</a></td><td>' + esc(p.m[2] || '—') + '</td><td class="num mono">' + p.same + ' / ' + p.n + '</td><td class="num mono">' + pct(p.same, p.n) + '</td></tr>'; }
+      var top = people.slice(0, 8), tail = people.slice(-3).reverse();
+      quizOut.innerHTML = '<p class="prose">' + ans.length + ' szavazásra válaszoltál. Így szavaztak hozzád képest a frakciók többségei:</p>' +
+        '<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Frakció</th><th scope="col" class="num">Egyezés</th><th scope="col" class="num">Arány</th></tr></thead><tbody>' +
+        order.map(function(f){ return '<tr><td>' + esc(f) + '</td><td class="num mono">' + fac[f].same + ' / ' + fac[f].n + '</td><td class="num mono">' + pct(fac[f].same, fac[f].n) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<p class="prose">A hozzád legközelebb szavazó képviselők' + (top.length && top[top.length - 1].same === top[top.length - 1].n ? ' (többen is teljesen egyeznek veled; a sorrend köztük névsor szerinti)' : '') + ':</p>' +
+        '<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Képviselő</th><th scope="col">Frakció</th><th scope="col" class="num">Egyezés</th><th scope="col" class="num">Arány</th></tr></thead><tbody>' + top.map(prow).join('') + '</tbody></table></div>' +
+        (people.length > 11 ? '<p class="prose">És akik a legtöbbször szavaztak másképp:</p><div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Képviselő</th><th scope="col">Frakció</th><th scope="col" class="num">Egyezés</th><th scope="col" class="num">Arány</th></tr></thead><tbody>' + tail.map(prow).join('') + '</tbody></table></div>' : '') +
+        '<div class="hero-meta prose">Az egyezés csak azokon a szavazásokon számít, ahol a képviselő ténylegesen igennel, nemmel vagy tartózkodással szavazott. ' + ans.length + ' szavazás kevés: ez játék, nem mérés.</div>';
+      if (quizOut.scrollIntoView) quizOut.scrollIntoView({block: 'nearest'});
+    }, quizOut);
+  });
+})();
+"""
+
+JS_TOPIC = """
+(function(){
+  // kepviselom/index.html, the second field: once the settlement has named a member, "what did they vote on …".
+  // It reads that member's own file (kepviselo/<azon>.json, the same one the page offers for download) and filters
+  // the titles in the page. JS_TOWN marks the members it found with data-azon; this only reads those.
+  var q = document.getElementById('topic'), out = document.getElementById('topicres'), res = document.getElementById('townres'); if (!q || !out || !res) return;
+  function fold(s){ return String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim(); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function slug(ts){ return ts.slice(0, 10).replace(/\\./g, '-') + 'T' + ts.slice(11).replace(/:/g, '-'); }
+  var cache = {}, MAXMP = 4, MAXROWS = 40, timer = null;
+  function get(azon, cb){
+    if (cache[azon] !== undefined) return cb(cache[azon]);
+    var x = new XMLHttpRequest(); x.open('GET', '../kepviselo/' + encodeURIComponent(azon) + '.json');
+    x.onload = function(){ var v = null; try { v = JSON.parse(x.responseText); } catch (e) { v = null; } cache[azon] = v; cb(v); };
+    x.onerror = function(){ cache[azon] = null; cb(null); }; x.send();
+  }
+  function render(){
+    var t = fold(q.value);
+    if (t.length < 3) { out.innerHTML = ''; return; }
+    var seen = {}, mps = [];
+    [].forEach.call(res.querySelectorAll('a[data-azon]'), function(a){ var z = a.getAttribute('data-azon'); if (!seen[z]) { seen[z] = 1; mps.push(z); } });
+    if (!mps.length) { out.innerHTML = '<div class="hero-meta">Előbb add meg fent a települést vagy az irányítószámot: abból derül ki, ki a képviselőd.</div>'; return; }
+    if (mps.length > MAXMP) { out.innerHTML = '<div class="hero-meta">' + mps.length + ' képviselő felel meg a keresésnek. Szűkítsd a települést (Budapesten a kerületet), és utána keress témára.</div>'; return; }
+    var left = mps.length, parts = {};
+    mps.forEach(function(z){ get(z, function(d){
+      if (!d || !d.votes) parts[z] = '<div class="townhit">Ennek a képviselőnek a szavazatai nem töltődtek be.</div>';
+      else {
+        var hits = d.votes.filter(function(v){ return v.title && fold((v.iromany || '') + ' ' + v.title).indexOf(t) >= 0; }).reverse();
+        var rows = hits.slice(0, MAXROWS).map(function(v){ return '<li><a href="../szavazas/' + esc(slug(v.ts)) + '.html">' + esc((v.iromany ? v.iromany + ' · ' : '') + v.title) + '</a> <span class="sub">' + esc(v.date) + '</span> — <b>' + esc(v.position_label || v.position) + '</b>' +
+          (v.align === 'against' ? ' <span class="sub">a frakciója többsége ellen</span>' : '') + '</li>'; }).join('');
+        parts[z] = '<div class="townhit"><b>' + esc(d.mp.name) + '</b> (' + esc(d.mp.faction || '—') + ') — ' + (hits.length ? hits.length + ' szavazás, amelynek a címében szerepel: „' + esc(q.value.trim()) + '”' : 'nincs olyan szavazás, amelynek a címében ez szerepel') +
+          (hits.length ? '<ul>' + rows + '</ul>' + (hits.length > MAXROWS ? '<span class="sub">A legutóbbi ' + MAXROWS + ' látszik. Mind: <a href="../kepviselo/' + esc(z) + '.html">a képviselő lapján</a>.</span>' : '') : '') + '</div>';
+      }
+      if (--left === 0) out.innerHTML = mps.map(function(m){ return parts[m]; }).join('') + '<div class="hero-meta">A keresés a szavazás tárgyának hivatalos címében keres, nem a törvény szövegében. Egy téma más szóval is szerepelhet.</div>';
+    }); });
+  }
+  function later(){ clearTimeout(timer); timer = setTimeout(render, 250); }
+  q.addEventListener('input', later);
+  var town = document.getElementById('town'); if (town) town.addEventListener('input', function(){ if (q.value) setTimeout(render, 700); });
+  var m = /[?&]k=([^&]+)/.exec(location.search); if (m) { q.value = decodeURIComponent(m[1].replace(/\\+/g, ' ')); setTimeout(render, 900); }
 })();
 """
 
@@ -3153,7 +3291,8 @@ def sitemap(out_dir: Path) -> str:
                           ("felszolalas/index.html", "0.6"), ("beszedido/index.html", "0.6"),
                           ("bizottsag/index.html", "0.5"), ("adatok/index.html", "0.5"),
                           ("feed/index.html", "0.4"), ("kepviselom/index.html", "0.6"), ("javadalmazas/index.html", "0.5"),
-                          ("visszhang/index.html", "0.4")):
+                          ("visszhang/index.html", "0.4"), ("kilogok/index.html", "0.6"), ("osszevetes/index.html", "0.5"),
+                          ("kviz/index.html", "0.6")):
             f = out_dir / d / leaf
             if f.exists():
                 urls.append((f"{d}{leaf}", when(f), pri))
@@ -3792,9 +3931,9 @@ def build_index(inp: dict, hero_ts: str) -> str:
   <div class="cyc-title"><span class="kicker" data-kz-text>{inp["cycle"]}. ciklus{"" if inp["closed"] else " · folyamatban"}</span><h1>{esc(cycle_title(inp["cycle"]))}</h1>
     <p class="lede">{hu_num(fl["votes"])} szavazás{" az első " + hu_num(sd["count"]) + " ülésnapról" if not inp["closed"] else ""}, mindegyik a saját oldalán: {"ki hogyan szavazott, és mennyi kellett hozzá" if not inp["archive"] else ("az arányok frakciónként és a szükséges többség; a név szerinti listák az adatállományban" if n_rolls > len(inp["order"]) // 10 else "az arányok frakciónként és a szükséges többség — név szerinti listát és tárgyat az API 1998 előtt nem ad")}.</p></div>
   <nav class="cyc-nav" aria-label="A ciklus oldalai">
-    <div class="grp"><span class="lbl">szavazások</span>{f'<a href="{"../" * inp["base_depth"]}mijon/index.html">mi jön</a>' if not inp["closed"] and inp.get("bill_recs") else ""}<a href="#dir">lista</a><a href="szoros/index.html">szoros szavazások</a><a href="kohezio/index.html">kohézió</a><a href="szamok/index.html">számok</a></div>
+    <div class="grp"><span class="lbl">szavazások</span>{f'<a href="{"../" * inp["base_depth"]}mijon/index.html">mi jön</a>' if not inp["closed"] and inp.get("bill_recs") else ""}<a href="#dir">lista</a><a href="szoros/index.html">szoros szavazások</a><a href="kohezio/index.html">kohézió</a>{'<a href="kilogok/index.html">kilógók</a>' if not inp["closed"] else ""}<a href="szamok/index.html">számok</a></div>
     <div class="grp"><span class="lbl">viták</span><a href="iromany/index.html">irományok</a>{'<a href="beszedido/index.html">beszédidő</a>' if has_floor(inp) else ""}<a href="felszolalas/index.html">felszólalások</a>{'<a href="visszhang/index.html">visszhang</a>' if (inp.get("echo") or {}).get("items") else ""}</div>
-    <div class="grp"><span class="lbl">emberek</span><a href="kepviselo/index.html">képviselők</a><a href="{"../" * inp["base_depth"]}szemely/index.html">pályaképek</a><a href="bizottsag/index.html">bizottságok</a><a href="kepviselom/index.html">képviselőm</a></div>
+    <div class="grp"><span class="lbl">emberek</span><a href="kepviselo/index.html">képviselők</a><a href="{"../" * inp["base_depth"]}szemely/index.html">pályaképek</a><a href="bizottsag/index.html">bizottságok</a><a href="kepviselom/index.html">képviselőm</a>{'<a href="osszevetes/index.html">összevetés</a><a href="kviz/index.html">kivel szavaznál?</a>' if not inp["closed"] else ""}</div>
     <div class="grp"><span class="lbl">eszközök</span><a href="feed/index.html">értesítések</a><a href="adatok/index.html">adatok</a><a href="{"../" * inp["base_depth"]}kereses/index.html">keresés</a><a href="{"../" * inp["base_depth"]}modszer/index.html">módszer</a></div>
   </nav>
 </div>
@@ -4343,7 +4482,7 @@ def gate_hover(css: str) -> str:
 
 def build_assets() -> dict[str, str]:
     """The shared stylesheet, script and favicon (committed, checked, never hand-edited)."""
-    return {"olvaso.txt": "", "favicon.svg": FAVICON_SVG, "karzat.css": gate_hover(CSS.strip()) + "\n", "karzat.js": (JS_COUNT + "\n" + JS_HASJS + "\n" + JS_MONTHS + "\n" + JS_TSTIP + "\n" + JS_FLOORF + "\n" + JS_PAGER + "\n" + JS_FACT + "\n" + JS_TEXTFILTER + "\n" + JS_SPEECHSEARCH + "\n" + JS_TOWN + "\n" + JS_HALL + "\n" + JS_INDEX + "\n" + JS_INSPECT + "\n" + JS_VOTE + "\n" + JS_MP + "\n" + JS_CITE + "\n" + JS_SEARCH + "\n" + JS_SQL + "\n" + JS_CYCLESTRIP + "\n" + JS_FIGSAVE + "\n" + JS_BOOT).strip() + "\n"}
+    return {"olvaso.txt": "", "favicon.svg": FAVICON_SVG, "karzat.css": gate_hover(CSS.strip()) + "\n", "karzat.js": (JS_COUNT + "\n" + JS_HASJS + "\n" + JS_MONTHS + "\n" + JS_TSTIP + "\n" + JS_FLOORF + "\n" + JS_PAGER + "\n" + JS_FACT + "\n" + JS_TEXTFILTER + "\n" + JS_SPEECHSEARCH + "\n" + JS_TOWN + "\n" + JS_TOPIC + "\n" + JS_MATRIX + "\n" + JS_HALL + "\n" + JS_INDEX + "\n" + JS_INSPECT + "\n" + JS_VOTE + "\n" + JS_MP + "\n" + JS_CITE + "\n" + JS_SEARCH + "\n" + JS_SQL + "\n" + JS_CYCLESTRIP + "\n" + JS_FIGSAVE + "\n" + JS_BOOT).strip() + "\n"}
 
 
 def _pct(x, digits=0) -> str:
@@ -4638,8 +4777,6 @@ SQL_EXAMPLES = [
      "WITH tobbseg AS (\n  SELECT szavazas_id, frakcio, szavazat,\n         row_number() OVER (PARTITION BY szavazas_id, frakcio ORDER BY count(*) DESC) AS r\n  FROM szavazatok WHERE ciklus = 43 AND szavazat IN ('igen','nem','tartozkodott')\n  GROUP BY 1,2,3)\nSELECT k.nev, k.frakcio, count(*) AS ellene\nFROM szavazatok v\nJOIN tobbseg t ON t.szavazas_id = v.szavazas_id AND t.frakcio = v.frakcio AND t.r = 1\nJOIN kepviselok k ON k.kepviselo_id = v.kepviselo_id AND k.ciklus = v.ciklus\nWHERE v.ciklus = 43 AND v.szavazat IN ('igen','nem','tartozkodott')\n  AND v.szavazat <> t.szavazat\nGROUP BY 1,2 ORDER BY 3 DESC LIMIT 15;"),
     ("A legszorosabb döntések: hány szavazaton múltak",
      "SELECT datum, targy, igen, nem, szukseges, igen - szukseges AS kulonbseg\nFROM szavazasok\nWHERE szukseges IS NOT NULL AND igen IS NOT NULL\nORDER BY abs(igen - szukseges) ASC\nLIMIT 20;"),
-    ("Hány szavazás volt évente",
-     "SELECT substr(datum, 1, 4) AS ev, count(*) AS szavazas\nFROM szavazasok WHERE datum IS NOT NULL\nGROUP BY 1 ORDER BY 1;"),
     ("Ki beszélt a legtöbbet a 43. ciklusban — órában",
      "SELECT nev, frakcio,\n       round(sum(hossz_mp)/3600.0, 1) AS ora,\n       count(*) AS felszolalas\nFROM felszolalasok\nWHERE ciklus = 43 AND NOT technikai AND hossz_mp IS NOT NULL\nGROUP BY 1,2 ORDER BY 3 DESC LIMIT 15;"),
     ("Beszéd és szavazat: ki szólalt fel sokat, és ki csak gombot nyomott",
@@ -4648,6 +4785,20 @@ SQL_EXAMPLES = [
      "SELECT i.iromany, count(DISTINCT i.szavazas_id) AS szavazas, any_value(i.targy) AS targy\nFROM szavazas_iromany i\nWHERE i.iromany IS NOT NULL\nGROUP BY 1 ORDER BY 2 DESC LIMIT 15;"),
     ("Frakcióváltások: honnan hová, és hányan",
      "SELECT honnan, hova, count(*) AS db\nFROM frakciovaltasok\nGROUP BY 1,2 ORDER BY 3 DESC LIMIT 20;"),
+    # Added December 2026: the questions people actually ask first. SQL is a wall to most readers, so the
+    # buttons are the product and the text box is for whoever wants to change one word in them.
+    ("Ki hagyta ki a legtöbb szavazást a 43. ciklusban",
+     "SELECT k.nev, k.frakcio, count(*) AS nevsorban,\n       count(*) FILTER (WHERE s.szavazat NOT IN ('igen','nem','tartozkodott')) AS nem_szavazott,\n       round(100.0 * count(*) FILTER (WHERE s.szavazat NOT IN ('igen','nem','tartozkodott')) / count(*), 1) AS szazalek\nFROM szavazatok s JOIN kepviselok k ON k.ciklus = s.ciklus AND k.kepviselo_id = s.kepviselo_id\nWHERE s.ciklus = 43\nGROUP BY 1,2 HAVING count(*) >= 50\nORDER BY szazalek DESC LIMIT 25;"),
+    ("Mi ment át ellenszavazat nélkül a 43. ciklusban",
+     "SELECT datum, iromany, targy, igen, tartozkodott\nFROM szavazasok\nWHERE ciklus = 43 AND fajta = 'dontes' AND nem = 0 AND igen > 0\nORDER BY datum DESC LIMIT 100;"),
+    ("Hány szavazás volt évente",
+     "SELECT substr(CAST(datum AS VARCHAR), 1, 4) AS ev, count(*) AS szavazas\nFROM szavazasok GROUP BY 1 ORDER BY 1;"),
+    ("Hogyan szavazott egy képviselő egy témában — írd át a nevet és a szót",
+     "SELECT s.datum, z.iromany, z.targy, s.szavazat\nFROM szavazatok s\nJOIN kepviselok k ON k.ciklus = s.ciklus AND k.kepviselo_id = s.kepviselo_id\nJOIN szavazasok z ON z.ciklus = s.ciklus AND z.szavazas_id = s.szavazas_id\nWHERE s.ciklus = 43 AND k.nev ILIKE '%Toroczkai%' AND z.targy ILIKE '%költségvetés%'\nORDER BY s.datum DESC LIMIT 200;"),
+    ("Ki nyújtotta be a legtöbb törvényjavaslatot a 43. ciklusban",
+     "SELECT benyujto, count(*) AS javaslat\nFROM iromanyok\nWHERE ciklus = 43 AND iromany LIKE 'T/%' AND benyujto IS NOT NULL\nGROUP BY 1 ORDER BY 2 DESC LIMIT 25;"),
+    ("Frakcióváltások évente 1990 óta",
+     "SELECT substr(CAST(valtas_napja AS VARCHAR), 1, 4) AS ev, count(*) AS valtas\nFROM frakciovaltasok WHERE valtas_napja IS NOT NULL\nGROUP BY 1 ORDER BY 1;"),
 ]
 
 
@@ -7601,6 +7752,205 @@ def county_name(c: str | None) -> str | None:
     return COUNTY_ALIAS.get(c or "", c)
 
 
+def vote_matrix(inp: dict) -> dict:
+    """adatok/matrix.json — every roll call of the cycle as one string, a character per member.
+
+    The comparison and the quiz both ask the same thing of the record: who cast what on which vote. The
+    per-member files answer it one member at a time (230 kB each), which is two hundred requests for a
+    question about two hundred people. This is the same store turned sideways: `positions[k][j]` is the
+    code member j gave on vote k, in the store's own seven codes, and "-" where the member was not in the
+    roll at all. Quorum checks are left out, as everywhere agreement is counted: presence is not a position."""
+    st = inp["store"]
+    members = sorted(st["members"], key=lambda a: name_key(st["members"][a]["name"]))
+    col = {a: i for i, a in enumerate(members)}
+    votes, rows = [], []
+    for ts in inp["order"]:
+        v = inp["by_ts"][ts]
+        pos = st["positions"].get(ts) or []
+        if v.get("kind") == "jelenlet" or not pos:
+            continue
+        line = ["-"] * len(members)
+        for azon, _f, code in pos:
+            if azon in col:
+                line[col[azon]] = code
+        mo = v["motions"][0] if v.get("motions") else {}
+        votes.append([v["slug"], v["on_date"], mo.get("iromany") or "", mo.get("title") or "", v.get("result_raw") or ""])
+        rows.append("".join(line))
+    return {"cycle": inp["cycle"], "codes": dict(st["codes"], **{"-": "nem_volt_a_nevsorban"}),
+            "members": [[a, st["members"][a]["name"], st["members"][a].get("faction") or ""] for a in members],
+            "votes": votes, "positions": rows}
+
+
+def build_compare_page(inp: dict) -> str:
+    """osszevetes/index.html — two members, the votes both cast, and the ones they cast differently."""
+    st = inp["store"]
+    opts = "".join(f'<option value="{esc(a)}">{esc(st["members"][a]["name"])} ({esc(st["members"][a].get("faction") or "—")})</option>'
+                   for a in sorted(st["members"], key=lambda a: name_key(st["members"][a]["name"])))
+    n_votes = len(vote_matrix(inp)["votes"])
+    return page_head(f'Összevetés · {inp["cycle"]}. ciklus · karzat',
+                     f'Két képviselő a {inp["cycle"]}. ciklusban: hányszor szavaztak ugyanúgy, és mely szavazásokon tértek el egymástól.', 1 + inp["base_depth"]) + \
+        topbar(inp, [("összevetés", None)], 1) + f"""
+<div class="hero-h"><h1>Összevetés</h1><small class="label" data-kz-text>{inp["cycle"]}. ciklus · {hu_num(len(st["members"]))} képviselő · {hu_num(n_votes)} név szerinti szavazás</small></div>
+<p class="lede">Válassz két képviselőt. Az oldal megszámolja, hány szavazáson adott le mindkettő szavazatot, hányszor
+szavaztak ugyanúgy, és felsorolja azokat, ahol eltértek. Csak az igen, a nem és a tartózkodás számít szavazatnak:
+aki hiányzott vagy nem nyomott gombot, annál nincs mit összevetni.</p>
+<section class="panel deep">{CORNERS}
+  <h2><span data-kz-text>Két képviselő</span><span class="tag">a számolás a te böngésződben fut</span></h2>
+  <div class="filters"><label class="sub" for="cmpa">egyik</label> <select id="cmpa" aria-label="Az egyik képviselő"><option value="">— válassz —</option>{opts}</select>
+  <label class="sub" for="cmpb">másik</label> <select id="cmpb" aria-label="A másik képviselő"><option value="">— válassz —</option>{opts}</select></div>
+  <div id="cmpout" aria-live="polite"></div>
+  <noscript><div class="hero-meta prose">Ez a lap a böngésződben számol, tehát JavaScript nélkül nem működik. Ugyanez
+  az adat letölthető: minden képviselőpár egyezése a <a href="../kohezio/kepviselo_parok.csv">kohézió CSV-jében</a>,
+  a teljes szavazatmátrix a <a href="../adatok/matrix.json">matrix.json</a> fájlban.</div></noscript>
+  <div class="hero-meta prose" style="margin-top:8px">A frakció annál a képviselőnél a legutóbbi, amit a nyilvántartás
+  rögzít; aki ciklus közben váltott, annál a korábbi szavazatok a korábbi frakcióban születtek. A határozatképesség
+  ellenőrzése nem szavazás, az kimarad. Az adat: <a href="../adatok/matrix.json">matrix.json</a>.</div>
+</section>
+{cite_html(inp, f'{cycle_dir(inp["cycle"])}osszevetes/index.html', f'Összevetés — {inp["cycle"]}. ciklus', f'{inp["cycle"]}-osszevetes')}
+""" + page_tail(inp, 1)
+
+
+QUIZ_N = 10
+
+
+def quiz_questions(inp: dict) -> list[dict]:
+    """Up to ten final votes on bills where the factions did not all vote the same way, one per bill.
+
+    The choice is made by rule and not by hand, so nobody picks the questions that flatter a side: a final
+    vote ("önálló indítvány … elfogadva" or elutasítva) on a T/ bill, with a title, where at least two
+    factions' pluralities differ. Among those, the ones that split the House in a way no earlier pick did
+    come first, then the most recent — otherwise all ten would be the same government-against-opposition
+    line and the answer would be known after the first."""
+    plur = inp["alignment"]["plurality_by_vote"]
+    seen_bill, cands = set(), []
+    for ts in reversed(inp["order"]):
+        v = inp["by_ts"][ts]
+        mo = v["motions"][0] if v.get("motions") else {}
+        num, title, outcome = mo.get("iromany") or "", mo.get("title") or "", mo.get("outcome") or ""
+        p = {f: x[0] for f, x in (plur.get(ts) or {}).items() if x and x[0]}      # (position, how many, of how many)
+        if (v.get("kind") != "dontes" or not num.startswith("T/") or not title or not outcome.startswith("önálló indítvány")
+                or "része" in outcome or len(set(p.values())) < 2 or num in seen_bill):
+            continue
+        seen_bill.add(num)
+        cands.append({"ts": ts, "slug": v["slug"], "date": v["on_date"], "iromany": num, "title": title,
+                      "result": v.get("result_raw") or "", "plur": p})
+    picked, patterns = [], set()
+    for c in cands:                                              # first pass: one of each way the House split
+        key = tuple(sorted(c["plur"].items()))
+        if key not in patterns and len(picked) < QUIZ_N:
+            patterns.add(key); picked.append(c)
+    for c in cands:                                              # then the most recent of the rest
+        if c not in picked and len(picked) < QUIZ_N:
+            picked.append(c)
+    return sorted(picked, key=lambda c: c["date"])
+
+
+def build_quiz_page(inp: dict) -> str:
+    """kviz/index.html — ten real final votes; the reader answers, and sees which members voted the same way."""
+    qs = quiz_questions(inp)
+    code = {"igen": "i", "nem": "n", "tartozkodott": "t"}
+    items = ""
+    for i, q in enumerate(qs, 1):
+        pl = json.dumps({f: code.get(p, "") for f, p in q["plur"].items()}, ensure_ascii=False, separators=(",", ":"))
+        radios = "".join(f'<label><input type="radio" name="q{i}" value="{val}"{" checked" if not val else ""}> {lab}</label>'
+                         for val, lab in (("i", "igen"), ("n", "nem"), ("t", "tartózkodom"), ("", "kihagyom")))
+        items += (f'<fieldset class="quizq" data-slug="{esc(q["slug"])}" data-plur="{esc(pl)}"><legend>{i}. {esc(q["title"])}</legend>'
+                  f'<p class="sub">{esc(q["iromany"])} · zárószavazás · {esc(hu_date(q["date"]))} · '
+                  + (f'<a href="../iromany/{an.bill_key(q["iromany"])[0]}.html">az iromány</a> · ' if an.bill_key(q["iromany"])[0] is not None else "") +
+                  f'<a href="../szavazas/{esc(q["slug"])}.html">a szavazás</a></p><div class="quizr">{radios}</div></fieldset>')
+    return page_head(f'Kivel szavaznál? · {inp["cycle"]}. ciklus · karzat',
+                     f'{len(qs)} valódi zárószavazás a {inp["cycle"]}. ciklusból: te hogyan szavaztál volna, és melyik képviselő szavazott ugyanúgy.', 1 + inp["base_depth"]) + \
+        topbar(inp, [("kivel szavaznál?", None)], 1) + f"""
+<div class="hero-h"><h1>Kivel szavaznál?</h1><small class="label" data-kz-text>{inp["cycle"]}. ciklus · {len(qs)} valódi zárószavazás · semmit nem tárolunk</small></div>
+<p class="lede">{len(qs)} törvényjavaslat, amelyről a Ház megosztottan szavazott. Jelöld be, te hogyan szavaztál volna,
+és megmutatjuk, melyik frakció és melyik képviselő szavazott a leggyakrabban ugyanúgy. A válaszaid a böngésződben
+maradnak: nem küldjük el és nem tároljuk őket.</p>
+<section class="panel deep">{CORNERS}
+  <h2><span data-kz-text>A szavazások</span><span class="tag">a cím az iromány hivatalos címe</span></h2>
+  <form id="quiz" class="quiz">{items}
+  <div class="filters"><button type="button" id="quizgo">mutasd az eredményt</button></div></form>
+  <div id="quizout" aria-live="polite"></div>
+  <noscript><div class="hero-meta prose">Az eredményt a böngésződ számolja ki, tehát JavaScript nélkül nem jelenik
+  meg. A szavazások lapjai így is megnyithatók, és mindegyiken ott van, ki hogyan szavazott.</div></noscript>
+</section>
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Mit mutat és mit nem</span></h2>
+  <p class="prose">Ez játék, nem mérés. {len(qs)} szavazás kevés ahhoz, hogy bárkiről ítéletet mondjon, és egy törvény
+  címe nem mondja el, mi van benne: mielőtt válaszolsz, az iromány lapján megnézheted. A kérdéseket nem kézzel
+  válogattuk. A szabály: a ciklus zárószavazásai közül azok, ahol legalább két frakció többsége eltérően szavazott,
+  irományonként egy; előre kerülnek azok, amelyek másképp osztották meg a Házat, mint a többi. A képviselőknél csak
+  az számít, amit ténylegesen leadtak: aki a megválaszolt szavazások háromnegyedénél kevesebben szavazott, kimarad a
+  sorrendből.</p>
+</section>
+{cite_html(inp, f'{cycle_dir(inp["cycle"])}kviz/index.html', f'Kivel szavaznál? — {inp["cycle"]}. ciklus', f'{inp["cycle"]}-kviz')}
+""" + page_tail(inp, 1)
+
+
+DISSENT_DAYS_SHOWN = 12
+
+
+def dissent_days(inp: dict) -> list[dict]:
+    """The dissent record grouped by sitting day, newest first: per day, per member, the votes they broke on."""
+    days: dict[str, dict] = {}
+    for e in dissent_events(inp):
+        v = e["vote"]
+        d = days.setdefault(v["on_date"], {"date": v["on_date"], "votes": set(), "members": {}})
+        d["votes"].add(v["ts"])
+        for x in e["dissents"]:
+            m = d["members"].setdefault(x["azon"] or x["name"], {"azon": x["azon"], "name": x["name"], "faction": x["faction"], "votes": []})
+            m["votes"].append({"slug": v["slug"], "iromany": v.get("iromany"), "title": v.get("title"),
+                               "position": x["position"], "plurality": x["plurality"]})
+    out = []
+    for date in sorted(days, reverse=True):
+        d = days[date]
+        d["n_votes"] = len(d["votes"])
+        d["members"] = sorted(d["members"].values(), key=lambda m: (-len(m["votes"]), name_key(m["name"])))
+        out.append(d)
+    return out
+
+
+def build_dissent_days_page(inp: dict) -> str:
+    """kilogok/index.html — sitting day by sitting day, who voted against their own faction's majority."""
+    every = dissent_days(inp)
+    days = every[:DISSENT_DAYS_SHOWN]             # the page is for what just happened; the whole record is the CSV
+    colour = {f["id"]: f["colour"] for f in inp["facs"]}
+    n_all = sum(len(m["votes"]) for d in every for m in d["members"])
+    secs = ""
+    for d in days:
+        rows = ""
+        for m in d["members"]:
+            who = f'<a href="../kepviselo/{esc(m["azon"])}.html">{esc(m["name"])}</a>' if m["azon"] else esc(m["name"])
+            links = "<br>".join(
+                f'<a href="../szavazas/{esc(v["slug"])}.html">{esc(v["iromany"] or "szavazás")}{" · " + esc(cut(v["title"], 70)) if v.get("title") else ""}</a>'
+                f' — {esc(POSITION_LABEL.get(v["position"], v["position"]))}, a frakciója: {esc(POSITION_LABEL.get(v["plurality"], v["plurality"]))}'
+                for v in m["votes"])
+            rows += (f'<tr><td>{who}</td><td><span class="pos"><i class="d" style="--c:{colour.get(m["faction"] or "", "#8a8a8a")}"></i>{esc(m["faction"] or "—")}</span></td>'
+                     f'<td class="num mono">{len(m["votes"])}</td><td>{links}</td></tr>')
+        n_d = sum(len(m["votes"]) for m in d["members"])
+        secs += (f'<section class="panel" id="d{esc(d["date"])}">{CORNERS}<h2><span data-kz-text>{esc(hu_date(d["date"]))}</span>'
+                 f'<span class="tag">{hu_num(len(d["members"]))} képviselő · {hu_num(n_d)} különvélemény · {hu_num(d["n_votes"])} szavazáson</span></h2>'
+                 f'<div class="tablewrap" tabindex="0"><table><thead><tr><th scope="col">Képviselő</th><th scope="col">Frakció</th>'
+                 f'<th scope="col" class="num">Hányszor</th><th scope="col">Melyik szavazáson (ő, és a frakciója többsége)</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
+    if not days:
+        secs = f'<section class="panel">{CORNERS}<p class="prose">Ebben a ciklusban eddig senki nem szavazott a frakciója többsége ellen.</p></section>'
+    return page_head(f'Kilógók napról napra · {inp["cycle"]}. ciklus · karzat',
+                     f'A {inp["cycle"]}. ciklus ülésnapjai sorban: ki szavazott a saját frakciója többsége ellen, melyik szavazáson, és hogyan.', 1 + inp["base_depth"],
+                     feeds=[("../feed/kulonvelemeny.xml", f'karzat · különvélemények · {inp["cycle"]}. ciklus')]) + \
+        topbar(inp, [("kilógók", None)], 1) + f"""
+<div class="hero-h"><h1>Kilógók napról napra</h1><small class="label" data-kz-text>{inp["cycle"]}. ciklus · {hu_num(len(every))} ülésnapon {hu_num(n_all)} különvélemény · itt a legutóbbi {hu_num(len(days))} nap</small></div>
+<p class="lede">Ülésnaponként azok a képviselők, akik legalább egyszer másképp szavaztak, mint a saját frakciójuk
+többsége. A legfrissebb nap van elöl, és a lap a legutóbbi {hu_num(len(days))} ilyen napot mutatja; a ciklus összes
+különvéleménye a CSV-ben van. Ez tény, nem minősítés: egy különvélemény lehet lelkiismereti döntés,
+megegyezés szerinti kivétel vagy tévedés is, és a jegyzőkönyv nem mondja meg, melyik.</p>
+<div class="hero-meta prose">Különvélemény az, ha valaki igennel, nemmel vagy tartózkodással szavaz, a frakciója
+többsége pedig e három közül mással. Ha a frakcióban döntetlen volt, nincs többség, tehát nincs különvélemény sem.
+A hiányzás nem számít annak. Értesítés új különvéleményről: <a href="../feed/index.html">csatornák</a> ·
+letöltés: <a href="../adatok/kulonvelemenyek.csv">CSV</a>.</div>
+{secs}
+{cite_html(inp, f'{cycle_dir(inp["cycle"])}kilogok/index.html', f'Kilógók napról napra — {inp["cycle"]}. ciklus', f'{inp["cycle"]}-kilogok', csv_href="../adatok/kulonvelemenyek.csv")}
+""" + page_tail(inp, 1)
+
+
 def build_kepviselom_page(inp: dict) -> str:
     """kepviselom/index.html — Ki a képviselőm? By constituency (county → number → MP), the list MPs, a name box."""
     mps = inp["mps"]
@@ -7628,6 +7978,8 @@ def build_kepviselom_page(inp: dict) -> str:
   <h2><span data-kz-text>Irányítószám vagy település</span><span class="tag">a választókerületi törvény melléklete · {hu_num(oevk_n_settlements)} település és kerület · {hu_num(n_zip)} irányítószám</span></h2>
   <div class="filters"><input id="town" type="search" placeholder="pl. 1114 · 9021 · Szombathely · Budapest XI. kerület" aria-label="Irányítószám vagy település" autocomplete="off" inputmode="text" style="min-width:min(100%,360px)"></div>
   <div id="townres" aria-live="polite"></div>
+  <div class="filters"><input id="topic" type="search" placeholder="és miről szavazott? pl. költségvetés · pedagógus · T/566" aria-label="Téma: a képviselőd szavazatai ebben a tárgyban" autocomplete="off" style="min-width:min(100%,420px)"></div>
+  <div id="topicres" aria-live="polite"></div>
   <script type="application/json" id="oevk-map">{oevk_map_json}</script>
   <div class="hero-meta prose" style="margin-top:8px">Négy számjegy irányítószámként keres, minden más településnévként. Az irányítószám a települést azonosítja — Budapesten a kerületet —, nem a választókerületet. Egy irányítószámhoz több település is tartozhat, mert több falut szolgálhat ki egy közös posta; ilyenkor mind látszik. Hogy melyik település melyik választókerülethez tartozik, azt a választókerületi törvény melléklete sorolja fel (2011. évi CCIII. törvény, 2. melléklet, a ma hatályos szöveg). Van olyan város és budapesti kerület, amelyik több választókerülethez tartozik: ott a melléklet utcánként húzza meg a határt. Ilyenkor minden szóba jövő választókerület látszik, és a lakcím dönt — a pontos választókerület a valasztas.hu keresőjében nézhető meg. Az irányítószámok a Wikidata adataiból jönnek (P281), névre illesztve a melléklet településneveihez; Budapesten a kódképzés szabálya adja a kerületet (1XYZ → XY. kerület). A listás képviselő nem kötődik településhez — őt az országos listás táblázat sorolja fel lejjebb.</div>
 </section>
@@ -7786,6 +8138,14 @@ def build_cycle(out_dir: Path, cycle: int, index_only: bool = False, light: bool
         if jvp:
             jd = out_dir / "javadalmazas"; jd.mkdir(parents=True, exist_ok=True)
             (jd / "index.html").write_text(jvp, encoding="utf-8")
+        if not inp["closed"] and (inp.get("store") or {}).get("positions"):
+            # the open cycle only: these three are about what the House is doing now, and the matrix for a
+            # closed cycle would be megabytes nobody asked for (the per-pair CSV on kohezio/ covers those)
+            (out_dir / "adatok").mkdir(parents=True, exist_ok=True)
+            (out_dir / "adatok" / "matrix.json").write_text(json.dumps(vote_matrix(inp), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            for leaf, page in (("osszevetes", build_compare_page), ("kviz", build_quiz_page), ("kilogok", build_dissent_days_page)):
+                pd_ = out_dir / leaf; pd_.mkdir(parents=True, exist_ok=True)
+                (pd_ / "index.html").write_text(page(inp), encoding="utf-8")
         kmd = out_dir / "kepviselom"; kmd.mkdir(parents=True, exist_ok=True)
         (kmd / "index.html").write_text(build_kepviselom_page(inp), encoding="utf-8")
         compact = {name: [[x["county"], x["no"], 1 if x["partial"] else 0] for x in lst] for name, lst in (oevk_settlements().get("settlements") or {}).items()}
@@ -9919,8 +10279,9 @@ def build_landing() -> str:
 <section class="doors">
   <form class="panel door" action="{cdir}kepviselom/index.html" method="get">{CORNERS}
     <h2><span data-kz-text>Ki a képviselőm?</span></h2>
-    <p>Település vagy budapesti kerület → választókerület → a képviselő; a listás képviselők külön.</p>
-    <div class="row"><input type="search" name="t" placeholder="település" aria-label="Település vagy kerület" autocomplete="off"><button type="submit">keresés</button></div>
+    <p>Település vagy budapesti kerület → választókerület → a képviselő. Ha témát is írsz, azt is megmutatja, hogyan szavazott róla.</p>
+    <div class="row"><input type="search" name="t" placeholder="település" aria-label="Település vagy kerület" autocomplete="off"></div>
+    <div class="row"><input type="search" name="k" placeholder="téma, ha van" aria-label="Téma: miről szavazott a képviselőd (nem kötelező)" autocomplete="off"><button type="submit">keresés</button></div>
   </form>
   <form class="panel door" action="kereses/index.html" method="get">{CORNERS}
     <h2><span data-kz-text>Keresés</span></h2>
