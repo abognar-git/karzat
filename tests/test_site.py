@@ -533,8 +533,10 @@ class MPPages(unittest.TestCase):
         self.assertIn('id="frakcio-ellen"', page)
         self.assertIn("Szavazatok a frakció többségével szemben", page)
         self.assertIn('id="mine"', page)
-        _al = self.inp["alignment"]["per_mp"]["a011"]       # one link per roll call, and again for each dissent
-        self.assertEqual(page.count('href="../szavazas/'), _al["in_roll"] + _al["against"])
+        _al = self.inp["alignment"]["per_mp"]["a011"]       # one link per roll call, and again for each dissent,
+        from scripts.build_site import mp_week_block        # and again for each proposal decided in the latest week
+        _wk = mp_week_block(self.inp, "a011").count('href="../szavazas/')
+        self.assertEqual(page.count('href="../szavazas/'), _al["in_roll"] + _al["against"] + _wk)
         self.assertIn('class="portrait hero"', page)                  # the parlament.hu portrait, shown from there (the owner's decision, attributed)
         self.assertNotIn('src="data:', page)                            # never copied into the page
 
