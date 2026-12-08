@@ -84,6 +84,34 @@ def failed_tests() -> list[str]:
         return []
 
 
+def forget_old_failures(dry: bool = False) -> None:
+    """Drop pytest's record of earlier failures, so an alert names only what failed in THIS run.
+
+    On 8 December 2026 one test failed and the alert named three: two had failed in some earlier run and
+    were still on the list. A wrong name in an alert sends the reader to a test that is fine."""
+    if not dry:
+        (ROOT / ".pytest_cache" / "v" / "cache" / "lastfailed").unlink(missing_ok=True)
+
+
+def sits_today(root: Path | None = None) -> bool:
+    """Whether the House's own calendar, as last synced, has a sitting day today (Budapest time).
+
+    Read from the cached sitting-day listings the nightly fetched this morning, so it costs no API call.
+    An extraordinary sitting called after 04:10 for the same day is not in the cache and is missed until
+    the night; that is the old behaviour, not a new fault."""
+    from karzat.freshness import now_budapest
+    from scripts.derive_first_light import load, parse_ulesnap
+    today = now_budapest().date().isoformat()
+    folder = (root or ROOT) / "data" / "raw" / "ulesnap"
+    for f in sorted(folder.glob("*.xml")) if folder.exists() else []:
+        try:
+            if any(d.get("date") == today for d in parse_ulesnap(load(f))):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def corpus_state() -> tuple[int, str]:
     """(votes listed, newest sitting day) for the current cycle — the two things a sitting changes."""
     if not FRESHNESS.exists():
@@ -412,7 +440,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--profile", default=os.environ.get("KARZAT_AWS_PROFILE", "karzat"),
                     help='named AWS profile; pass "" in a role-based environment such as the scheduled build')
     ap.add_argument("--bucket", default=os.environ.get("KARZAT_BUCKET", "karzat-hu"))
+    ap.add_argument("--sitting-days-only", action="store_true",
+                    help="do nothing unless the House sits today — for the daytime job, which exists to put a "
+                         "sitting day's votes out the same day and has no business running on any other")
     args = ap.parse_args(argv)
+    if args.sitting_days_only and not sits_today():
+        log("no sitting today — the daytime run has nothing to do")
+        return 0
+    # One run at a time. A daytime run a sleeping Mac delayed must not start beside the nightly: two syncs
+    # would double the request rate the API is promised, and two builds would write the same tree.
+    import fcntl
+    lock = open(ROOT / "data" / ".nightly.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log("another run holds the lock — leaving it to finish")
+        return 0
     try:
         return _run(args)
     except BaseException as e:
@@ -720,6 +763,7 @@ def _run(args: argparse.Namespace) -> int:
     quick_proof = proves_quickly(args.quick, full, full_proof_age_days())
     if quick_proof and not args.quick:
         log("open-cycle build: the whole-site sweeps last ran within the week, so only what changed is proved")
+    forget_old_failures(dry)
     for cmd in test_commands(quick=quick_proof):
         run(py + cmd, dry=dry)
     # After the gate, the wording checks: they warn and the data still goes out.

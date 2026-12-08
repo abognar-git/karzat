@@ -77,3 +77,4 @@ data/traffic/
 
 # the share cards are drawn from the record and change with it (scripts/make_share_images.py), like the pages
 site/assets/megosztas.png
+data/.nightly.lock

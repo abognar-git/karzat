@@ -4089,9 +4089,105 @@ def build_vote_page(inp: dict, ts: str) -> str:
 </section>
 {day_strip(inp, ts)}
 {roll_call_table(view, inp) if not inp["archive"] else ""}
+{embed_box(inp, view)}
 {cite_html(inp, f'{cycle_dir(inp["cycle"])}szavazas/{view["slug"]}.html', f'{when} — {label}', f'{inp["cycle"]}-{view["slug"]}', None if inp["archive"] else f'{view["slug"]}.json', f'{view["slug"]}.csv' if (view["roll_call_available"] and not inp["archive"]) else None)}
 <nav class="pager" aria-label="Előző és következő szavazás">{pager_link(prev_ts, True)}{pager_link(next_ts, False)}</nav>
 """ + page_tail(inp, 1, page=f'{cycle_dir(inp["cycle"])}szavazas/{view["slug"]}')
+
+
+# -- the embeddable card ----------------------------------------------------------------------
+
+EMBED_W, EMBED_H = 480, 340
+EMBED_CSS = """*{box-sizing:border-box}html,body{margin:0;background:#050505}
+body{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:#e4e4e7;-webkit-font-smoothing:antialiased}
+.m,.f,.src{font-family:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+a{color:#e4e4e7;text-underline-offset:3px}
+.c{position:relative;display:flex;flex-direction:column;gap:10px;min-height:100vh;padding:16px 18px;border:1px solid #27272a;background:rgba(10,10,10,.9)}
+.q{position:absolute;width:16px;height:16px;border:0 solid #777}
+.q.tl{top:-1px;left:-1px;border-top-width:1px;border-left-width:1px}.q.tr{top:-1px;right:-1px;border-top-width:1px;border-right-width:1px}
+.q.bl{bottom:-1px;left:-1px;border-bottom-width:1px;border-left-width:1px}.q.br{bottom:-1px;right:-1px;border-bottom-width:1px;border-right-width:1px}
+.m{font-size:11px;letter-spacing:.3em;text-transform:uppercase;color:#9b9ba4;margin:0}
+.t{font-size:17px;line-height:1.3;font-weight:600;color:#fff;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.s{margin:0;color:#a1a1aa}.s b{font-weight:600;color:#34d399}.s b.no{color:#f87171}
+.f{list-style:none;margin:2px 0 0;padding:0;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#a1a1aa}
+.f li{display:grid;grid-template-columns:96px 1fr 124px;gap:8px;align-items:center;margin:5px 0}
+.f li>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f .h{color:#9b9ba4;letter-spacing:.04em}.f .bar{display:flex;height:6px;overflow:hidden;background:#18181b}.f .bar i{display:block;height:100%}
+.f .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.src{margin:auto 0 0;padding-top:10px;border-top:1px solid #27272a;font-size:11px;letter-spacing:.06em;color:#9b9ba4;display:flex;justify-content:space-between;gap:8px}
+@media (max-width:379px){.c{gap:8px;padding:12px 14px}.f{letter-spacing:.04em}.f li{grid-template-columns:78px 1fr 108px}.f .h{letter-spacing:0}.m{letter-spacing:.16em}.src span{display:none}}"""
+
+
+def embeddable(view: dict) -> bool:
+    """A vote gets a card when it decided something and the tallies by faction are on record.
+
+    A quorum check decides nothing, and a secret ballot has no faction tallies; a card for either would be a
+    frame around one number."""
+    return (view["kind"] != "jelenlet" and view.get("passed") is not None and bool(view.get("majority"))
+            and any(all(t.get(k) is not None for k in ("igen", "nem", "tartozkodott")) for t in view.get("faction_tallies") or []))
+
+
+def embed_snippet(inp: dict, view: dict) -> str:
+    """The line a newsroom pastes: an iframe on the card, titled, lazy, and with no permissions asked."""
+    when = f'{view["on_date"]} {view["ts"][11:16]}'
+    return (f'<iframe src="{SITE_URL}/{cycle_dir(inp["cycle"])}beagyaz/{view["slug"]}.html" width="{EMBED_W}" height="{EMBED_H}" '
+            f'title="Országgyűlési szavazás, {when} — ogykarzat.hu" loading="lazy" style="border:0;max-width:100%"></iframe>')
+
+
+def embed_box(inp: dict, view: dict) -> str:
+    """The fold on a vote's page that hands out the card. Same shape as the citation box below it."""
+    if inp["closed"] or not embeddable(view):
+        return ""
+    return (f'<details class="panel cite fold">{CORNERS}<summary><h2><span data-kz-text>Beágyazás</span><span class="tag">kártya más oldalra</span></h2></summary>'
+            f'<p class="hero-meta" style="margin:0 0 4px">Ezt a sort a saját oldalad forrásába másolva a szavazás eredménye kártyaként jelenik meg. '
+            f'A kártya nem követ senkit, és nem tölt be semmit máshonnan. <a href="../beagyaz/{esc(view["slug"])}.html">Így néz ki.</a></p>'
+            f'<div class="cite-row"><pre class="mono">{esc(embed_snippet(inp, view))}</pre><button type="button" class="copy" data-copy>másolás</button></div></details>')
+
+
+def build_embed_page(inp: dict, ts: str) -> str:
+    """beagyaz/{slug}.html — one vote as a card for somebody else's page.
+
+    It stands alone: its own few lines of style, no script, no font, no image, nothing fetched. A page that
+    frames it gets the result, the faction split and a link back, and the reader of that page is asked for
+    nothing. It is the one path the distribution allows to be framed (scripts/apply_csp.py); search engines
+    are told not to index it and pointed at the vote's own page."""
+    view, _, _ = vote_bundle(inp, ts)
+    mo = view["motions"][0] if view.get("motions") else {}
+    title = f'{mo.get("iromany") or ""} {cut(mo.get("title") or "", 110)}'.strip() or "Szavazás"
+    when = f'{hu_date(view["on_date"])} {view["ts"][11:16]}'
+    url = f'{SITE_URL}/{cycle_dir(inp["cycle"])}szavazas/{view["slug"]}.html'
+    m = view["majority"]
+    verdict = ('<b>Elfogadták.</b>' if view["passed"] else '<b class="no">Elutasították.</b>')
+    counts = f'{view["igen"]} igen, {view["nem"]} nem' + (f', {view["tartozkodott"]} tartózkodás' if view["tartozkodott"] else "")
+    need = f' {m["needed"]} igen kellett.' if m.get("needed") is not None else ""
+    colour = {f["id"]: f["colour"] for f in inp["facs"]}
+    # The rows are the vote page's own faction bars, to the pixel: the faction's colour, solid for igen,
+    # fainter for an abstention, faintest for nem, and the unlit remainder is who did not vote.
+    rows = ['<li class="h" aria-hidden="true"><span></span><span></span><span class="num">igen – nem – tart.</span></li>']
+    for t in view["faction_tallies"]:
+        y, n, a = (t.get(k) for k in ("igen", "nem", "tartozkodott"))
+        if y is None or n is None or a is None or not (y + n + a):
+            continue
+        tot = t.get("osszesen") or (y + n + a)
+        c = esc(colour.get(t["faction"], "#8a8a8a"))
+        seg = "".join(f'<i style="width:{100 * v / tot:.2f}%;background:{c};opacity:{op}"></i>' for v, op in ((y, 1), (a, .6), (n, .35)) if v)
+        said = f'{y} igen, {n} nem' + (f', {a} tartózkodás' if a else "")
+        rows.append(f'<li><span>{esc(t["faction"])}</span>'
+                    f'<span class="bar" role="img" aria-label="{esc(t["faction"])}: {said}, {tot} képviselőből">{seg}</span>'
+                    f'<span class="num">{y} – {n} – {a}</span></li>')
+    return f"""<!doctype html>
+<html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{esc(when)} — {esc(title)} · karzat</title>
+<meta name="robots" content="noindex"><link rel="canonical" href="{esc(url)}"><meta name="color-scheme" content="dark">
+<style>{EMBED_CSS}</style></head>
+<body><main class="c"><span class="q tl"></span><span class="q tr"></span><span class="q bl"></span><span class="q br"></span>
+<p class="m">Országgyűlés · {esc(view["on_date"])} {esc(view["ts"][11:16])}</p>
+<h1 class="t" title="{esc(mo.get("title") or title)}">{esc(title)}</h1>
+<p class="s">{verdict} {esc(counts)}.{esc(need)}</p>
+<ul class="f">{"".join(rows)}</ul>
+<p class="src"><a href="{esc(url)}" target="_blank" rel="noopener">a teljes szavazás név szerint →</a><span>karzat · ogykarzat.hu</span></p>
+</main></body></html>
+"""
 
 
 # -- MP pages ---------------------------------------------------------------------------------
@@ -8044,6 +8140,9 @@ def build_cycle(out_dir: Path, cycle: int, index_only: bool = False, light: bool
         for ts in inp["order"]:
             slug = inp["by_ts"][ts]["slug"]
             w(vd / f"{slug}.html", build_vote_page(inp, ts))
+            if not inp["closed"] and embeddable(inp["by_ts"][ts] | vote_bundle(inp, ts)[0]):
+                (out_dir / "beagyaz").mkdir(exist_ok=True)
+                w(out_dir / "beagyaz" / f"{slug}.html", build_embed_page(inp, ts))
             if not inp["archive"]:
                 j, c = vote_exports(inp, ts)
                 w(vd / f"{slug}.json", j)

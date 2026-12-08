@@ -4486,6 +4486,98 @@ class TheNewDoors(unittest.TestCase):
         self.assertIn(f"{total:,}".replace(",", " ") + " különvélemény", page)   # the whole cycle's count, though the page shows the last days
         self.assertIn("../adatok/kulonvelemenyek.csv", page)
 
+    def test_a_card_says_what_the_record_says_and_fetches_nothing(self):
+        """beagyaz/: every vote that decided something has a card, the card's numbers are the vote's, and the
+        card is inert — it will sit inside other people's pages, so it must ask their readers for nothing."""
+        from scripts.build_site import build_embed_page, embeddable, embed_snippet, vote_bundle, EMBED_CSS
+        inp, n = self.inp, 0
+        for ts in inp["order"][::7] + inp["order"][-3:]:
+            view = vote_bundle(inp, ts)[0]
+            if not embeddable(view):
+                self.assertTrue(view["kind"] == "jelenlet" or view.get("passed") is None or not view.get("majority")
+                                or not any(t.get("igen") is not None for t in view["faction_tallies"]), ts)
+                continue
+            n += 1
+            page = build_embed_page(inp, ts)
+            self.assertIn(f'{view["igen"]} igen, {view["nem"]} nem', page)
+            self.assertIn("Elfogadták" if view["passed"] else "Elutasították", page)
+            self.assertNotIn("Elutasították" if view["passed"] else "Elfogadták", page)
+            for t in view["faction_tallies"]:
+                if t.get("igen") is not None and (t["igen"] + t["nem"] + t["tartozkodott"]):
+                    self.assertIn(f'{t["faction"]}: {t["igen"]} igen, {t["nem"]} nem', page, ts)
+            for word in ("<script", "<img", "<link rel=\"stylesheet\"", "url(", "@import", "@font-face", " src="):
+                self.assertNotIn(word, page, f"a card must not fetch or run anything: {word}")
+            self.assertEqual(re.findall(r'href="([^"]+)"', page).count(f'https://ogykarzat.hu/ckl43/szavazas/{view["slug"]}.html'), 2)
+            self.assertIn('name="robots" content="noindex"', page)
+            self.assertIn(f'/ckl43/beagyaz/{view["slug"]}.html"', embed_snippet(inp, view))
+        self.assertGreater(n, 40)
+        sizes = set(re.findall(r"font(?:-size)?:\s*(\d+)px", EMBED_CSS))
+        self.assertLessEqual(sizes, {"11", "13", "15", "17"}, "the card keeps to the site's type scale")
+
+    def test_the_cards_are_on_disk_and_each_vote_page_hands_out_its_own(self):
+        site = ROOT / "site" / "ckl43"
+        if not (site / "beagyaz").exists():
+            self.skipTest("site/ is not built")
+        from scripts.build_site import embeddable, vote_bundle
+        want = {self.inp["by_ts"][ts]["slug"] for ts in self.inp["order"] if embeddable(vote_bundle(self.inp, ts)[0])}
+        have = {f.stem for f in (site / "beagyaz").glob("*.html")}
+        self.assertEqual(have, want)
+        for slug in sorted(want)[::40]:
+            page = (site / "szavazas" / f"{slug}.html").read_text(encoding="utf-8")
+            self.assertIn(f"/ckl43/beagyaz/{slug}.html", page)
+            self.assertIn(f'href="../beagyaz/{slug}.html"', page)
+        for slug in sorted({self.inp["by_ts"][ts]["slug"] for ts in self.inp["order"]} - want)[:5]:
+            self.assertNotIn("beagyaz/", (site / "szavazas" / f"{slug}.html").read_text(encoding="utf-8"))
+
+    def test_only_the_cards_may_be_framed(self):
+        """scripts/apply_csp.py: the site refuses every frame, the card path allows any, and the card's
+        behaviour is the default one with exactly two fields different."""
+        from scripts import apply_csp as ac
+        self.assertIn("frame-ancestors 'none'", ac.CSP)
+        self.assertIn("frame-ancestors *", ac.EMBED_CSP)
+        self.assertNotIn("script-src", ac.EMBED_CSP)                          # default-src 'none' covers it: no script at all
+        self.assertIn("FrameOptions", ac.headers_config("a", "b", ac.CSP, True)["SecurityHeadersConfig"])
+        self.assertNotIn("FrameOptions", ac.headers_config("a", "b", ac.EMBED_CSP, False)["SecurityHeadersConfig"])
+        d = {"DefaultCacheBehavior": {"TargetOriginId": "s3", "CachePolicyId": "c", "ResponseHeadersPolicyId": "old",
+                                      "FunctionAssociations": {"Quantity": 1, "Items": [{"FunctionARN": "f"}]}},
+             "CacheBehaviors": {"Quantity": 0}}
+        self.assertTrue(ac.with_policies(d, "site", "card"))
+        self.assertFalse(ac.with_policies(d, "site", "card"), "a second run must find nothing to change")
+        (b,) = d["CacheBehaviors"]["Items"]
+        self.assertEqual(d["CacheBehaviors"]["Quantity"], 1)
+        self.assertEqual({k for k in b if b[k] != d["DefaultCacheBehavior"].get(k)}, {"PathPattern", "ResponseHeadersPolicyId"})
+        self.assertEqual((b["PathPattern"], b["ResponseHeadersPolicyId"], d["DefaultCacheBehavior"]["ResponseHeadersPolicyId"]),
+                         ("/ckl*/beagyaz/*", "card", "site"))
+
+    def test_the_daytime_run_is_for_sitting_days_and_steps_aside(self):
+        """config/hu.ogykarzat.midday.plist: quick, sitting days only, four times a day — and the calendar
+        check reads the cache, so a day without a sitting costs the House's server nothing."""
+        import plistlib
+        import tempfile
+        from datetime import datetime
+        from unittest import mock
+        from scripts import nightly
+        pl = plistlib.loads((ROOT / "config" / "hu.ogykarzat.midday.plist").read_bytes())
+        args = pl["ProgramArguments"]
+        for flag in ("--quick", "--sitting-days-only", "--sns-topic"):
+            self.assertIn(flag, args)
+        self.assertNotIn("--force", args)
+        self.assertEqual(len(pl["StartCalendarInterval"]), 4)
+        self.assertTrue(all(13 <= s["Hour"] <= 22 for s in pl["StartCalendarInterval"]), "clear of the 04:10 nightly")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(nightly.sits_today(Path(tmp)))                    # no calendar, no run
+        if not (ROOT / "data" / "raw" / "ulesnap").exists():
+            self.skipTest("no cached calendar")
+        last = self.inp["by_ts"][self.inp["order"][-1]]["on_date"]
+        y, m, dd = (int(x) for x in str(last).split("-"))
+        with mock.patch("karzat.freshness.now_budapest", return_value=datetime(y, m, dd, 15, 0)):
+            self.assertTrue(nightly.sits_today())
+        with mock.patch("karzat.freshness.now_budapest", return_value=datetime(2026, 8, 16, 15, 0)):   # a Sunday in the recess
+            self.assertFalse(nightly.sits_today())
+        with mock.patch.object(nightly, "sits_today", return_value=False), mock.patch.object(nightly, "_run") as run:
+            self.assertEqual(nightly.main(["--sitting-days-only", "--quick"]), 0)
+            run.assert_not_called()
+
     def test_the_new_pages_are_built_linked_and_keep_nothing(self):
         site = ROOT / "site" / "ckl43"
         if not (site / "kviz" / "index.html").exists():

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- karzat: the daytime run, for sitting days only.
+
+     The nightly publishes a sitting day's votes the next morning. A reader who looks on the evening of a
+     vote wants that vote, so on a day the House sits this job runs four times: 13:30, 16:30, 19:30, 22:00.
+     On any other day it reads the cached calendar, finds no sitting, and exits within a second without
+     one call to the API (the sitting-days-only argument below).
+
+     It is the quick mode: the same sync, a rebuild of the open cycle only, the same gate tests, and no
+     whole-site sweeps. Those stay with the 04:10 run (hu.ogykarzat.sync.plist), which is still the one
+     that proves the entire site. A run with nothing new stops after the sync, about six minutes. The two
+     jobs share a lock, so a daytime run a sleeping Mac delayed into the night steps aside.
+
+     Install:   cp config/hu.ogykarzat.midday.plist ~/Library/LaunchAgents/
+                launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/hu.ogykarzat.midday.plist
+     Remove:    launchctl bootout gui/$(id -u)/hu.ogykarzat.midday
+     Log:       ~/Library/Logs/karzat-sync.log (shared with the nightly) -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>hu.ogykarzat.midday</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-ims</string>
+        <string>/Users/host/.pyenv/versions/3.11.5/bin/python3</string>
+        <string>-m</string>
+        <string>scripts.nightly</string>
+        <string>--profile</string>
+        <string>karzat</string>
+        <string>--quick</string>
+        <string>--sitting-days-only</string>
+        <string>--sns-topic</string>
+        <string>arn:aws:sns:eu-central-1:508888023472:karzat-nightly</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/host/Claude - Projects/karzat</string>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>13</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>16</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>19</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>0</integer></dict>
+    </array>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>/Users/host/Library/Logs/karzat-sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/host/Library/Logs/karzat-sync.log</string>
+</dict>
+</plist>

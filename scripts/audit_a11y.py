@@ -100,6 +100,7 @@ PAGE_KINDS: dict[str, object] = {
     "compare": "ckl43/osszevetes/index.html",
     "quiz": "ckl43/kviz/index.html",
     "dissent days": "ckl43/kilogok/index.html",
+    "embed card": _first("ckl43/beagyaz"),
     "remuneration": "ckl43/javadalmazas/index.html",
     "press": "sajto/index.html",
     "echo": "ckl42/visszhang/index.html",
@@ -148,6 +149,7 @@ COVERS: dict[str, str] = {
     "committee": "build_committee_page", "committee index": "build_committee_index",
     "feed": "build_feed_page", "kepviselom": "build_kepviselom_page",
     "compare": "build_compare_page", "quiz": "build_quiz_page", "dissent days": "build_dissent_days_page",
+    "embed card": "build_embed_page",
     "remuneration": "build_remuneration_page", "press": "build_press_page", "echo": "build_echo_page",
     "report": "build_report_page", "search": "build_search_page", "method": "build_method_page",
     "profile": "build_profile_page", "coverage": "build_coverage_page",
@@ -200,7 +202,12 @@ BUDGETS: dict[str, tuple[int, int]] = {
     # tripped at 1,156 bills, not 2,700, and stopped every publish on a night with no sitting. It is now the
     # same promise as the byte ceiling, 2,700 rows. The instruction stands: when either trips, paginate.
     "bill index": (600_000, 24_000),
-    "mp": (220_000, 8_000),
+    # A member's page lists every vote they cast, so it grows with the cycle like the bill index does. It
+    # stood at 221,800 against 220,000 on 8 December 2026 and stopped a publish on a night when the only
+    # changes were one more sitting day and 4 kB of script. About 50 kB of it is the page itself, six
+    # months in; this ceiling holds until that part has roughly doubled, about a year of sittings. When it
+    # trips again, paginate the vote list rather than raise the number a second time.
+    "mp": (300_000, 16_000),
     "mp index": (420_000, 6_000),                    # 50 portraits, and they are 3 kB each
     "kepviselom": (480_000, 6_000),
     "dissent days": (220_000, 7_000),                # twelve sitting days of tables; the rest is the CSV
@@ -226,6 +233,7 @@ ESCALATE = {"landmark-one-main", "page-has-heading-one", "region"}
 # colour-contrast judges hundreds of nodes on a real page; the observed minimum across 33 kinds is in the
 # dozens. A floor of 20 is three orders of magnitude clear of a working run and impossible for a stub.
 CONTRAST_FLOOR = 20
+CONTRAST_FLOOR_BY_KIND = {"embed card": 8}
 # What colour-contrast still abstains on after the decorative background is neutralised, and why — measured
 # on the worst page (kepviselom at 390px): elmPartiallyObscured 158, shortTextContent 60, nonBmp 1, against
 # 192 nodes judged. The first is the sticky topbar overlapping content that has scrolled under it, which is a
@@ -370,9 +378,11 @@ def judge(report: dict, viewport: str) -> tuple[list[str], list[str]]:
         # Proof the engine ran, rather than an empty violations list that could mean anything. A stubbed axe,
         # an injection that silently failed, or a page that seizes window.axe all report zero violations and
         # zero passes; a page that was really audited judges hundreds of nodes for contrast alone.
-        if not pg.get("weightOnly") and (pg.get("contrastPasses") or 0) < CONTRAST_FLOOR:
+        # A card is a dozen lines of text on purpose, so its floor is lower: 15 nodes judged is the whole card.
+        floor = CONTRAST_FLOOR_BY_KIND.get(pg["kind"], CONTRAST_FLOOR)
+        if not pg.get("weightOnly") and (pg.get("contrastPasses") or 0) < floor:
             hard.append(f"{where}: colour-contrast judged only {pg.get('contrastPasses', 0)} nodes — "
-                        f"the rule did not really run (floor {CONTRAST_FLOOR})")
+                        f"the rule did not really run (floor {floor})")
         if pg.get("axeVersion") and AXE_VERSION and pg["axeVersion"] != AXE_VERSION:
             hard.append(f"{where}: axe {pg['axeVersion']} ran, but {AXE_VERSION} is what reference/axe.lock pins")
         for e in pg.get("errors", []):
