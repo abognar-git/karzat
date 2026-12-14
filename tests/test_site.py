@@ -4583,10 +4583,10 @@ class TheNewDoors(unittest.TestCase):
     def test_the_week_page_counts_what_the_record_counts(self):
         """het/: every decision of a week lands in exactly one place — passed, failed, or the remainder —
         and the sentence above the page says the same numbers the panels do."""
-        from scripts.build_site import sitting_weeks, week_brief, week_sentence, press_week, build_week_page, an, FINAL_PREFIX
+        from scripts.build_site import sitting_weeks, week_brief, week_sentence, press_week, build_week_page, an, FINAL_PREFIX, latest_voting_week
         inp = self.inp
         weeks = sitting_weeks(inp)
-        self.assertEqual(press_week(inp)["week"]["key"], weeks[0]["key"])          # the press page still shows the newest
+        self.assertEqual(press_week(inp)["week"]["key"], latest_voting_week(inp)["key"])   # the newest week with votes
         seen = 0
         for w in weeks:
             b = week_brief(inp, w)
@@ -4622,9 +4622,9 @@ class TheNewDoors(unittest.TestCase):
         self.assertGreater(seen, 50)
 
     def test_a_members_week_is_shown_only_when_there_is_one(self):
-        from scripts.build_site import mp_week_block, sitting_weeks
+        from scripts.build_site import mp_week_block, latest_voting_week
         inp = self.inp
-        days = set(sitting_weeks(inp)[0]["days"])
+        days = set(latest_voting_week(inp)["days"])                         # not sitting_weeks()[0]: that one may have no vote yet
         shown = 0
         for azon, rec in list(inp["alignment"]["per_mp"].items())[::9]:
             mine = [v for v in rec["votes"] if inp["by_ts"][v["ts"]]["on_date"] in days]
@@ -4642,6 +4642,24 @@ class TheNewDoors(unittest.TestCase):
             self.assertEqual("a frakciója többsége ellen." in block, bool(against))
         self.assertGreater(shown, 5)
 
+    def test_a_sitting_morning_does_not_empty_the_week(self):
+        """14 December 2026: the House sat, no vote had arrived, and the newest sitting week had nothing in it.
+        Readers must still be sent to the last week with votes, and the empty week's page must say it is empty."""
+        import copy
+        from scripts.build_site import latest_voting_week, sitting_weeks, mp_week_block, week_brief, week_sentence
+        inp = copy.copy(self.inp)
+        last = latest_voting_week(self.inp)
+        from datetime import date, timedelta
+        nxt = (date.fromisoformat(last["to"]) + timedelta(days=7 - date.fromisoformat(last["to"]).weekday())).isoformat()
+        inp["_weeks"] = [{"key": "2099-W01", "from": nxt, "to": nxt, "days": [nxt], "ulnaps": 1, "label": nxt}] + sitting_weeks(self.inp)
+        self.assertEqual(latest_voting_week(inp)["key"], last["key"])
+        self.assertIn("szavazás nem volt", week_sentence(week_brief(inp, inp["_weeks"][0])))
+        some = next(a for a, r in inp["alignment"]["per_mp"].items()
+                    if any(inp["by_ts"][v["ts"]]["on_date"] in set(last["days"]) for v in r["votes"]))
+        self.assertIn('id="het"', mp_week_block(inp, some))
+        from scripts.build_site import press_week
+        self.assertEqual(press_week(inp)["week"]["key"], last["key"])        # the press page too
+
     def test_the_weeks_are_on_disk_and_reachable(self):
         site = ROOT / "site" / "ckl43"
         if not (site / "het").exists():
@@ -4653,7 +4671,8 @@ class TheNewDoors(unittest.TestCase):
         idx = (site / "het" / "index.html").read_text(encoding="utf-8")
         for w in weeks:
             self.assertIn(f'href="{week_file(w)}"', idx)
-        self.assertIn(f'ckl43/het/{week_file(weeks[0])}', (ROOT / "site" / "index.html").read_text(encoding="utf-8"))
+        from scripts.build_site import latest_voting_week
+        self.assertIn(f'ckl43/het/{week_file(latest_voting_week(self.inp))}', (ROOT / "site" / "index.html").read_text(encoding="utf-8"))
 
     def test_the_new_pages_are_built_linked_and_keep_nothing(self):
         site = ROOT / "site" / "ckl43"

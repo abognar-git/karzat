@@ -485,10 +485,11 @@ def weekly_traffic(args) -> None:
     made is logged and forgotten, because the site is the job and the report is about the site."""
     if args.dry_run or not args.sns_topic or datetime.now(timezone.utc).weekday() != 0:
         return
-    iso = datetime.now(timezone.utc).isocalendar()
-    if (ROOT / "data" / "traffic" / f"{iso[0]}-W{iso[1]:02d}.md").exists():
+    # The report covers the Monday-to-Sunday week that ended yesterday and is named after it.
+    iso = (datetime.now(timezone.utc) - timedelta(days=1)).isocalendar()
+    if (ROOT / "data" / "traffic" / f"het-{iso[0]}-W{iso[1]:02d}.md").exists():
         return
-    cmd = ["-m", "scripts.traffic_report", "--days", "7", "--sns-topic", args.sns_topic]
+    cmd = ["-m", "scripts.traffic_report", "--sns-topic", args.sns_topic]
     if args.profile:
         cmd += ["--profile", args.profile]
     run([sys.executable] + cmd, dry=False, allow_fail=True)
@@ -615,6 +616,9 @@ def _run(args: argparse.Namespace) -> int:
             log(f"!! the previous run failed at {_m.get('at', '?')}: {str(_m.get('body'))[:200]}")
         except Exception:
             log("!! the previous run left a failure marker that cannot be read")
+    # First, not last: on 14 December 2026 the Monday report was due at the end of a run that failed, and the
+    # week's readers went unreported. The report reads the logs, not the build, so it owes nothing to the run.
+    weekly_traffic(args)
     before = corpus_state()
     log(f"before: {before[0]:,} votes listed, last sitting day {before[1] or '—'}")
 
@@ -683,7 +687,6 @@ def _run(args: argparse.Namespace) -> int:
             log("nothing new — no build, no upload. (--force overrides)")
             clear_local_warning()
             beat(args, "nothing new", after, fp)
-            weekly_traffic(args)
             return 0
     log("dry run: every step below would run" if dry else ("the record moved" if after != before else "forced"))
 
@@ -797,7 +800,6 @@ def _run(args: argparse.Namespace) -> int:
     clear_local_warning()
     log("published")
     beat(args, "published", after, fp)
-    weekly_traffic(args)
     return 0
 
 

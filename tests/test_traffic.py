@@ -2,7 +2,9 @@
 
 import unittest
 
-from scripts.traffic_report import HEAVY, analyse
+from datetime import date
+
+from scripts.traffic_report import HEAVY, analyse, kind_of, report
 
 CHROME = "Mozilla/5.0%20(Windows%20NT%2010.0;%20Win64;%20x64)%20AppleWebKit/537.36%20Chrome/130.0"
 IPHONE = "Mozilla/5.0%20(iPhone;%20CPU%20iPhone%20OS%2018_7%20like%20Mac%20OS%20X)%20Safari/604.1"
@@ -55,6 +57,54 @@ class Readers(unittest.TestCase):
         self.assertEqual((a["visitors"], a["views"]), (1, 2))
         self.assertEqual(a["top_pages"], [("/", 1), ("/ckl43/", 1)])
         self.assertEqual(a["referrers"], [("facebook.com", 1)])
+
+
+    def test_depth_return_and_page_kinds(self):
+        def ping(ip, page, day, ref=None):
+            q = "p=" + page.replace("/", "%252F") + (f"&r={ref}" if ref else "") + "&n=abc"
+            return line(ip, "/assets/olvaso.txt", query=q, day=day)
+        rows = ([ping("1.1.1.1", p, "2026-12-08") for p in ("/", "/ckl43/het/2026-W50.html", "/ckl43/szavazas/x.html")]
+                + [ping("1.1.1.1", "/ckl43/kepviselo/a011.html", "2026-12-10")]          # came back on another day
+                + [ping("2.2.2.2", "/szemely/p041.html", "2026-12-09")]                    # one page, once
+                + [line("3.3.3.3", "/ckl43/beagyaz/x.html", ref="https://www.pelda-hirportal.hu/cikk")]   # a framed card
+                + [line("3.3.3.3", "/ckl43/beagyaz/y.html", ref="https://ogykarzat.hu/ckl43/szavazas/y.html")])  # our own preview
+        a = analyse(rows, [])
+        self.assertEqual(a["visitors"], 2)
+        self.assertEqual(a["multi_day"], 1)
+        self.assertEqual(a["depth"], {"1 oldal": 1, "2–4 oldal": 1, "5 vagy több": 0})
+        kinds = dict(a["kinds"])
+        self.assertEqual(kinds["heti összefoglaló"], 1)
+        self.assertEqual(kinds["pályakép"], 1)
+        self.assertEqual(kinds["címlap"], 1)
+        self.assertEqual(a["cards"], [("pelda-hirportal.hu", 1)])
+        self.assertIn("_visitors", a)
+
+    def test_the_report_names_no_address(self):
+        rows = visit("1.1.1.1", "/") + visit("2.2.2.2", "/ckl43/het/index.html")
+        a = analyse(rows, [])
+        text = report(a, date(2026, 12, 7), date(2026, 12, 13), prev=a, returning=1)
+        self.assertNotIn("1.1.1.1", text)
+        self.assertIn("Visszatérnek-e", text)
+        self.assertIn("előző héten is itt volt", text)
+
+    def test_kinds(self):
+        self.assertEqual(kind_of("/"), "címlap")
+        self.assertEqual(kind_of("/ckl43/"), "ciklus főoldala")
+        self.assertEqual(kind_of("/ckl43/kepviselo/a011.html"), "képviselő")
+        self.assertEqual(kind_of("/valami.html"), "egyéb")
+
+
+    def test_teaching_sources_are_counted_apart(self):
+        rows = (visit("1.1.1.1", "/ckl43/felszolalas/26-32.html", ref="https://moodle.elte.hu/")
+                + visit("2.2.2.2", "/ckl43/felszolalas/4-18.html", ref="https://euc-word-edit.officeapps.live.com/")
+                + visit("3.3.3.3", "/", ref="https://www.google.com/"))
+        a = analyse(rows, [])
+        self.assertEqual(set(a["edu"]), {"moodle.elte.hu", "euc-word-edit.officeapps.live.com"})
+        self.assertEqual(a["edu"]["moodle.elte.hu"], [1, ["/ckl43/felszolalas/26-32.html"]])
+        text = report(a, date(2026, 12, 7), date(2026, 12, 13))
+        self.assertIn("## Oktatásból és dokumentumokból", text)
+        self.assertIn("moodle.elte.hu: 1 látogatás", text)
+        self.assertNotIn("google.com: 1 látogatás", text.split("## Oktatásból")[1].split("##")[0])
 
 
 if __name__ == "__main__":

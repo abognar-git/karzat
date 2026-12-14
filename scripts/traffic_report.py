@@ -1,7 +1,7 @@
 """Who actually reads the site: a weekly report from CloudFront's own access logs.
 
-    python3 -m scripts.traffic_report --profile karzat              # the last seven days
-    python3 -m scripts.traffic_report --profile karzat --days 30    # as far back as the logs go (they expire at 30)
+    python3 -m scripts.traffic_report --profile karzat              # last week, Monday to Sunday, against the week before
+    python3 -m scripts.traffic_report --profile karzat --days 30    # a rolling window instead (the logs expire at 30)
 
 scripts/traffic.py counts requests, robot and not; this counts readers. No cookie, no third party: the access logs CloudFront already writes to s3://karzat-logs/cf/ are
 the only source. Of 234,076 requests on the first two logged days 97% were crawlers — PerplexityBot alone
@@ -43,6 +43,37 @@ ASSET = re.compile(r"/assets/karzat\.(css|js)$")
 BEACON = "/assets/olvaso.txt"     # what JS_COUNT requests
 HEAVY = 150                      # pages per visitor per window; past this it is a program
 PROBE = re.compile(r"/\.|\.env|config|wp-|\.php|/api/|/admin|/cgi|actuator|server-status|debug/|/v2/|/-/", re.I)   # scanners looking for leaked secrets
+
+
+KINDS = (                                                     # path -> what a reader would call the page
+    ("heti összefoglaló", re.compile(r"^/ckl\d+/het/")),
+    ("kvíz", re.compile(r"^/ckl\d+/kviz/")),
+    ("összevetés", re.compile(r"^/ckl\d+/osszevetes/")),
+    ("kilógók", re.compile(r"^/ckl\d+/kilogok/")),
+    ("képviselőm (keresés lakóhely szerint)", re.compile(r"^/ckl\d+/kepviselom/")),
+    ("szavazás", re.compile(r"^/ckl\d+/szavazas/")),
+    ("képviselő", re.compile(r"^/ckl\d+/kepviselo/.")),
+    ("pályakép", re.compile(r"^/szemely/.")),
+    ("törvényjavaslat és irat", re.compile(r"^/ckl\d+/iromany/")),
+    ("felszólalás", re.compile(r"^/ckl\d+/felszolalas/")),
+    ("keresés", re.compile(r"^/kereses/")),
+    ("riport és SQL", re.compile(r"^/(riport|sql)/")),
+    ("mi jön", re.compile(r"^/mijon/")),
+    ("címlap", re.compile(r"^/(index\.html)?$")),
+    ("ciklus főoldala", re.compile(r"^/ckl\d+/(index\.html)?$")),
+)
+NEW_KINDS = ("heti összefoglaló", "kvíz", "összevetés", "kilógók", "képviselőm (keresés lakóhely szerint)")
+CARD = re.compile(r"^/ckl\d+/beagyaz/")
+# Teaching and documents: a course platform, a school or university domain, or an online office editor. The
+# browser sends only the host (never the course or the file), so this says where from and nothing about who.
+EDU_HOST = re.compile(r"moodle|canvas|blackboard|classroom\.google|teams\.microsoft|officeapps|sharepoint|docs\.google"
+                      r"|\.edu(\.|$)|\.ac\.|(^|\.)(elte|bme|ppke|u-szeged|unideb|uni-corvinus|uni-nke|nke|pte|uni-miskolc"
+                      r"|uni-mate|sze|ceu|kre|unipannon|uni-obuda|kodolanyi|metropolitan|btk|ajk)\.hu$|kreta\.hu", re.I)
+SEARCH_HOST = re.compile(r"(^|\.)(google|bing|yandex|duckduckgo|yahoo|baidu|ecosia)\.", re.I)
+
+
+def kind_of(path: str) -> str:
+    return next((k for k, rx in KINDS if rx.search(path)), "egyéb")
 
 
 def unq(s: str) -> str:
@@ -145,6 +176,7 @@ def analyse(rows: list[dict], self_prefixes: list[str]) -> dict:
             host = re.sub(r"^(www\.|m\.|l\.|lm\.)", "", host)
             referrers[host] += 1
             landings[host][r["cs-uri-stem"]] += 1
+    edu = {h: [c, [p for p, _ in landings[h].most_common(5)]] for h, c in referrers.most_common() if EDU_HOST.search(h)}
     searches = collections.Counter()
     for r in (views if method == "napló" else [r for r in rows if (r["c-ip"], ua(r)) in readers and is_page(r["cs-uri-stem"])]):
         if r["cs-uri-stem"].startswith("/kereses") and r.get("cs-uri-query", "-") != "-":
@@ -152,6 +184,23 @@ def analyse(rows: list[dict], self_prefixes: list[str]) -> dict:
             if q:
                 searches[q[0].strip().lower()] += 1
     mobile = sum(1 for v in visitors if re.search(r"Mobile|Android|iPhone", v[1]))
+    # How deep and how often: the two numbers that say whether anybody comes back.
+    per_reader = collections.Counter((r["c-ip"], ua(r)) for r in views)
+    days_of = collections.defaultdict(set)
+    for r in views:
+        days_of[(r["c-ip"], ua(r))].add(r["date"])
+    depth = {"1 oldal": sum(1 for c in per_reader.values() if c == 1),
+             "2–4 oldal": sum(1 for c in per_reader.values() if 2 <= c <= 4),
+             "5 vagy több": sum(1 for c in per_reader.values() if c >= 5)}
+    kinds = collections.Counter(kind_of(r["cs-uri-stem"]) for r in views)
+    # A card is framed by another site and runs no script, so it never reaches the counter: it is counted from
+    # the raw log, by the site that framed it.
+    cards = collections.Counter()
+    for r in rows:
+        if CARD.search(r["cs-uri-stem"]) and r["cs-method"] == "GET" and not BOT.search(ua(r)) and not mine(r):
+            h = urllib.parse.urlparse(unq(r.get("cs(Referer)"))).netloc.lower()
+            if h and not h.endswith(OWN_HOSTS):
+                cards[re.sub(r"^www\.", "", h)] += 1
     pages = [r for r in rows if r["cs-method"] == "GET" and is_page(r["cs-uri-stem"])]
     missing = collections.Counter(r["cs-uri-stem"] for r in rows if r["sc-status"] == "404" and is_page(r["cs-uri-stem"])
                                   and urllib.parse.urlparse(unq(r.get("cs(Referer)"))).netloc.lower().endswith(OWN_HOSTS)
@@ -174,13 +223,31 @@ def analyse(rows: list[dict], self_prefixes: list[str]) -> dict:
         "missing": missing.most_common(8),
         "disguised": {"visitors": len(heavy), "views": disguised},
         "probes": probes,
+        "multi_day": sum(1 for d in days_of.values() if len(d) > 1),
+        "depth": depth,
+        "kinds": kinds.most_common(),
+        "cards": cards.most_common(10),
+        "edu": edu,
+        "_visitors": visitors,                       # addresses: used in this run to count returners, never written
     }
 
 
-def report(a: dict, since: date, until: date) -> str:
-    n = lambda x: f"{x:,}".replace(",", " ")
+def change(now: int, before: int | None) -> str:
+    """' (előző héten 812, +30%)' — or nothing, when there is no week before to compare with."""
+    if before is None:
+        return ""
+    if not before:
+        return f" (előző héten {before})"
+    pct = round(100 * (now - before) / before)
+    return f" (előző héten {before:,}, {'+' if pct >= 0 else ''}{pct}%)".replace(",", "\xa0")
+
+
+def report(a: dict, since: date, until: date, prev: dict | None = None, returning: int | None = None) -> str:
+    n = lambda x: f"{x:,}".replace(",", "\xa0")
+    pct = lambda x, t: f"{round(100 * x / t)}%" if t else "—"
     out = [f"# karzat — látogatók, {since.isoformat()} – {until.isoformat()}", ""]
-    out.append(f"**{n(a['visitors'])} olvasó, {n(a['views'])} oldalmegtekintés.** "
+    out.append(f"**{n(a['visitors'])} olvasó{change(a['visitors'], prev and prev['visitors'])}, "
+               f"{n(a['views'])} oldalmegtekintés{change(a['views'], prev and prev['views'])}.** "
                f"Mobilon: {round(100 * a['mobile_share'])}%. Az összes {n(a['requests'])} lekérésből "
                f"{n(a['bot_page_requests'])} oldal-lekérés volt gépé (kereső- és MI-robotok).")
     if a["method"] == "számláló":
@@ -191,17 +258,51 @@ def report(a: dict, since: date, until: date) -> str:
         out += ["", "Olvasó: böngésző, amely az oldalt és a stílusát vagy szkriptjét is letöltötte, és nem robotnak mondja magát. "
                 "A visszatérő olvasót, akinek a böngészője már tárolja ezeket, nem mindig látja — ez alsó becslés, és a böngészőnek "
                 "álcázott programokat sem szűri ki mind. A saját látogatásaink nincsenek benne.", ""]
+    v = a["visitors"]
+    out += ["## Visszatérnek-e", ""]
+    if returning is not None:
+        out.append(f"- Az előző héten is itt volt: **{n(returning)}** olvasó ({pct(returning, v)}).")
+    out.append(f"- A héten több napon is jött: **{n(a['multi_day'])}** olvasó ({pct(a['multi_day'], v)}).")
+    out.append("- Hány oldalt nézett meg egy olvasó: " + ", ".join(f"{k}: {n(c)} ({pct(c, v)})" for k, c in a["depth"].items()) + ".")
+    out += ["", "Ugyanaz a cím és böngésző számít ugyanannak az olvasónak; aki közben másik hálózatra váltott, újnak látszik, "
+            "ezért ezek a számok inkább alacsonyak, mint magasak.", ""]
     out += ["## Naponta", "", "| nap | olvasó | megtekintés |", "|---|---:|---:|"]
-    out += [f"| {d} | {v['visitors']} | {v['views']} |" for d, v in a["by_day"].items()]
+    out += [f"| {d} | {x['visitors']} | {x['views']} |" for d, x in a["by_day"].items()]
+    before = dict(prev["kinds"]) if prev else {}
+    out += ["", "## Mit olvasnak, oldaltípus szerint", "", "| oldaltípus | megtekintés | előző héten |", "|---|---:|---:|"]
+    out += [f"| {k} | {n(c)} | {n(before.get(k, 0)) if prev else '—'} |" for k, c in a["kinds"]]
+    seen = dict(a["kinds"])
+    out += ["", "## Az új oldalak", ""]
+    out += [f"- {k}: {n(seen.get(k, 0))} megtekintés" + (f" (előző héten {n(before.get(k, 0))})" if prev else "") for k in NEW_KINDS]
+    # A search engine is not a site that framed the card: the card pages carry noindex, and what arrives from a
+    # search host is its preview or cache fetching the card in a browser's name. The first report (7-13
+    # December 2026) listed "google.com (187)" as an embedding site, which nobody had done.
+    framed = [(h, c) for h, c in a["cards"] if not SEARCH_HOST.search(h)]
+    searched = sum(c for h, c in a["cards"] if SEARCH_HOST.search(h))
+    if framed:
+        out += ["- beágyazott szavazáskártya más oldalakon: " + ", ".join(f"{h} ({n(c)})" for h, c in framed)]
+    else:
+        out += ["- beágyazott szavazáskártya: a héten egyetlen más oldal sem mutatta"]
+    if searched:
+        out += [f"- kártya-lekérés keresőből ({n(searched)}): ez a kereső előnézete, nem beágyazás"]
     out += ["", "## Mit néztek", "", "| oldal | megtekintés |", "|---|---:|"]
     out += [f"| [{title_of(p)}](https://ogykarzat.hu{p}) | {c} |" for p, c in a["top_pages"]]
     out += ["", "## Honnan jöttek", ""]
     if a["referrers"]:
-        out += ["| oldal | látogatás | ide érkeztek |", "|---|---:|---|"]
-        out += [f"| {h} | {c} | {', '.join(title_of(p) for p, _ in a['landings'][h])} |" for h, c in a["referrers"]]
+        pr = dict(prev["referrers"]) if prev else {}
+        out += ["| oldal | látogatás | előző héten | ide érkeztek |", "|---|---:|---:|---|"]
+        out += [f"| {h} | {c} | {pr.get(h, 0) if prev else '—'} | {', '.join(title_of(p) for p, _ in a['landings'][h])} |" for h, c in a["referrers"]]
         out += ["", "A többiek közvetlenül jöttek: beírt cím, könyvjelző, alkalmazásból megnyitott link — ezek nem mondják meg a forrásukat."]
     else:
         out.append("Senki nem érkezett más oldalról.")
+    out += ["", "## Oktatásból és dokumentumokból", ""]
+    pe = (prev or {}).get("edu") or {}
+    if a.get("edu"):
+        out += [f"- {h}: {n(c)} látogatás" + (f" (előző héten {n(pe[h][0]) if h in pe else 0})" if prev else "")
+                + " — " + ", ".join(title_of(x) for x in ps) for h, (c, ps) in a["edu"].items()]
+        out += ["", "Csak a forrás címe látszik (pl. moodle.elte.hu), a kurzus vagy a dokumentum nem: a böngésző nem küldi el."]
+    else:
+        out.append("A héten senki nem jött kurzusfelületről, iskolai oldalról vagy online dokumentumból.")
     if a["searches"]:
         out += ["", "## Mit kerestek", ""] + [f"- {q} ({c})" for q, c in a["searches"]]
     if a["missing"]:
@@ -217,26 +318,45 @@ def report(a: dict, since: date, until: date) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--profile", default="karzat")
-    ap.add_argument("--days", type=int, default=7)
+    ap.add_argument("--days", type=int, default=0, help="a rolling window of this many days instead of last week")
     ap.add_argument("--sns-topic", default="", help="also send the report to this SNS topic")
     args = ap.parse_args(argv)
     import boto3
     sess = boto3.Session(profile_name=args.profile)
-    until = datetime.now(timezone.utc).date()
-    since = until - timedelta(days=args.days - 1)
+    today = datetime.now(timezone.utc).date()
     self_file = OUT / "self.txt"
     self_prefixes = [l.strip() for l in self_file.read_text().splitlines() if l.strip() and not l.startswith("#")] if self_file.exists() else []
-    rows = read_logs(sess, since)
+    if args.days:
+        until, since, p_since = today, today - timedelta(days=args.days - 1), None
+    else:
+        # Monday to Sunday, finished. The report used to cover "the last seven days" from a Monday morning, so
+        # each one held a few hours of the new week and no two reports covered the same kind of week.
+        until = today - timedelta(days=today.weekday() + 1)
+        since = until - timedelta(days=6)
+        p_since = since - timedelta(days=7)
+    all_rows = read_logs(sess, p_since or since)
+    rows = [r for r in all_rows if since.isoformat() <= r["date"] <= until.isoformat()]
     if not rows:
         print("no log lines in that window", file=sys.stderr)
         return 1
-    since = min(date.fromisoformat(r["date"]) for r in rows)          # the logs may not reach back that far
+    since = max(since, min(date.fromisoformat(r["date"]) for r in rows))   # the logs may not reach back that far
     a = analyse(rows, self_prefixes)
-    text = report(a, since, until)
+    prev = returning = None
+    if p_since:
+        prow = [r for r in all_rows if p_since.isoformat() <= r["date"] < since.isoformat()]
+        if prow and min(r["date"] for r in prow) <= (p_since + timedelta(days=1)).isoformat():   # a whole week, or no comparison
+            prev = analyse(prow, self_prefixes)
+            returning = len(a["_visitors"] & prev["_visitors"])
+    text = report(a, since, until, prev, returning)
+    a.pop("_visitors", None)
     OUT.mkdir(parents=True, exist_ok=True)
-    stem = f"{until.isocalendar()[0]}-W{until.isocalendar()[1]:02d}"
+    # A finished week is named for itself ("het-2026-W50" is 7–13 December); a rolling window keeps the old name.
+    stem = (f"{until.isocalendar()[0]}-W{until.isocalendar()[1]:02d}" if args.days
+            else f"het-{until.isocalendar()[0]}-W{until.isocalendar()[1]:02d}")
     (OUT / f"{stem}.md").write_text(text, encoding="utf-8")
-    (OUT / f"{stem}.json").write_text(json.dumps({"since": since.isoformat(), "until": until.isoformat(), **a}, ensure_ascii=False, indent=1), encoding="utf-8")
+    (OUT / f"{stem}.json").write_text(json.dumps({"since": since.isoformat(), "until": until.isoformat(), **a,
+                                                 "previous_week": {k: x for k, x in (prev or {}).items() if k != "_visitors"} or None,
+                                                 "returning": returning}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(text)
     if args.sns_topic:
         sess.client("sns", region_name="eu-central-1").publish(

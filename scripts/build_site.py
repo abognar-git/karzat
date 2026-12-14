@@ -8667,7 +8667,9 @@ def press_week(inp: dict, w: dict | None = None) -> dict:
     weeks = sitting_weeks(inp)
     if not weeks:
         return {}
-    w = w or weeks[0]                                   # sitting_weeks is newest first
+    # The newest week with a vote in it, not merely the newest sitting week: on a sitting morning before the
+    # first vote the newest week is empty, and the press page showed a week of nothing (latest_voting_week).
+    w = w or latest_voting_week(inp) or weeks[0]
     days = set(w["days"])
     # Counted the way the channels this page links to count it: a member with no faction cannot vote against
     # one, and the Atom feeds leave independents out for that reason (the CSV keeps them, and the feed page
@@ -8755,6 +8757,17 @@ def week_sentence(b: dict) -> str:
     if b["n_dissenters"]:
         s += f' {hu_num(len(b["dissents"]))} szavazáson volt, aki a saját frakciója többsége ellen szavazott.'
     return s
+
+
+def latest_voting_week(inp: dict) -> dict | None:
+    """The newest sitting week that has a vote in it.
+
+    sitting_weeks counts a sitting day from its morning, which is right for the calendar and wrong for a
+    summary: on 14 December 2026 the House sat, no vote had come in yet, and the "latest week" every member
+    page and the landing pointed to was a week of nothing. The weekly page for that week still exists and
+    says so; what readers are sent to is the last week that has something to say."""
+    days_with_votes = {inp["by_ts"][t]["on_date"] for t in inp["order"]}
+    return next((w for w in sitting_weeks(inp) if days_with_votes & set(w["days"])), None)
 
 
 def week_file(w: dict) -> str:
@@ -8862,10 +8875,9 @@ def mp_week_block(inp: dict, azon: str) -> str:
     The week-by-week panel that once opened this page was removed because a week without a roll call showed
     a row of zeros. This one is a single week and appears only when the member was in at least one roll call
     of it, so there is never a zero to show."""
-    weeks = sitting_weeks(inp)
-    if inp["closed"] or not weeks:
+    w = latest_voting_week(inp)
+    if inp["closed"] or not w:
         return ""
-    w = weeks[0]
     days = set(w["days"])
     mine = [v for v in inp["alignment"]["per_mp"].get(azon, {}).get("votes", []) if inp["by_ts"][v["ts"]]["on_date"] in days]
     if not mine:
@@ -10541,9 +10553,9 @@ def build_landing() -> str:
     n_next = len(upcoming_bills(cur)) if cur.get("bill_recs") else 0
     next_line = (f'<p class="mast-next"><a href="mijon/index.html">Mi jön: {hu_num(n_next)} törvényjavaslat vár szavazásra →</a></p>'
                  if n_next else "")
-    wks = sitting_weeks(cur)
-    if wks:
-        next_line = (f'<p class="mast-next"><a href="{cdir}het/{week_file(wks[0])}">A hét a Parlamentben: {esc(wks[0]["label"])} →</a></p>' + next_line)
+    lw = latest_voting_week(cur)
+    if lw:
+        next_line = (f'<p class="mast-next"><a href="{cdir}het/{week_file(lw)}">A hét a Parlamentben: {esc(lw["label"])} →</a></p>' + next_line)
     page = page_head("karzat — az Országgyűlés szavazásai 1990 óta",
                      f"Az Országgyűlés szavazásai, név szerinti listái és felszólalásai {hu_date(tot['from'])[:4]} óta, ciklusonként: ki hogyan szavazott, mennyi kellett a döntéshez, ki mit mondott. Forrás: parlament.hu Web API.", 0,
                      feeds=[(f"{cdir}feed/kulonvelemeny.xml", f'karzat · különvélemények · {CURRENT_CYCLE}. ciklus'), (f"{cdir}feed/heti.xml", f'karzat · a hét számokban · {CURRENT_CYCLE}. ciklus'),

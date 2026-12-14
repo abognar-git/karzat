@@ -299,9 +299,13 @@ def monthly(inp: dict[str, Any], co: dict[str, Any] | None = None) -> dict[str, 
     # before 1998, so cycles 34 and 35 get None rather than a number that looks like one. Counted by NUMBER and
     # not by distinct date, because two sittings can share a date (a rendes and a rendkivuli) and the House
     # numbers them separately — the same rule sitting_weeks() follows, so the two pages agree.
+    # Only days already held, cut at the same date the cycle card's count was cut at (first_light's last held
+    # day): the ulesnap list also carries the announced days ahead, and on 14 December 2026 the strip counted
+    # the 15th and 16th while the card did not, so the two pages disagreed by two and the publish stopped.
+    held_to = (((inp.get("fl") or {}).get("sitting_days") or {}).get("last")) or "9999"
     sittings: dict[str, int] = {}
     for r in (inp.get("idx") or {}).get("sitting_days") or []:
-        if r.get("date"):
+        if r.get("date") and r["date"] <= held_to:
             sittings[r["date"][:7]] = sittings.get(r["date"][:7], 0) + 1
     out = []
     for m in sorted(months):
