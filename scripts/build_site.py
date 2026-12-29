@@ -212,6 +212,18 @@ def portrait_html(mp: dict, cls: str = "", alt: bool = False) -> str:
             f'referrerpolicy="no-referrer" title="{esc(credit)}" onerror="this.remove()">')
 
 
+def portrait_figure(mp: dict) -> str:
+    """The hero portrait with its source written under it. The credit used to live only in the image's title,
+    which a phone never shows and a mouse shows only on a hover; parlament.hu's terms ask for the source to be
+    named, and a name nobody can see is not named. If the image fails to load, the caption goes with it."""
+    img = portrait_html(mp, "hero")
+    if not img:
+        return ""
+    credit = mp.get("photo_credit") or "fénykép: parlament.hu"
+    img = img.replace('onerror="this.remove()"', 'onerror="this.parentNode.remove()"')
+    return f'<figure class="pfig">{img}<figcaption>{esc(credit)}</figcaption></figure>'
+
+
 def ext_url(u: str | None) -> str:
     """An outbound link, http(s) only: a bare host gets https://, anything with another scheme is dropped."""
     u = (u or "").strip()
@@ -814,7 +826,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 .hero-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 18px;margin:0 0 6px}
 .portrait{filter:grayscale(1) contrast(1.12) brightness(.92);border:1px solid var(--border);background:#111;object-fit:cover;display:block;flex:0 0 auto}
 .portrait.hero{width:72px;height:96px}.portrait.thumb{width:27px;height:36px;vertical-align:middle;margin-right:8px;display:inline-block}.portrait.insp{width:48px;height:64px;float:left;margin:2px 12px 4px 0}
-.hero-h.withpic{align-items:flex-start;gap:14px}.hero-h.withpic>div{min-width:0}.hero-h.withpic h1{margin-top:2px}.hero-h.withpic .hero-meta{margin-top:6px}
+.pfig{margin:0;flex:none;display:flex;flex-direction:column;gap:4px}.pfig figcaption{font-family:var(--mono);font-size:11px;line-height:1.3;color:var(--dim2);max-width:120px;overflow-wrap:anywhere}.hero-h.withpic{align-items:flex-start;gap:14px}.hero-h.withpic>div{min-width:0}.hero-h.withpic h1{margin-top:2px}.hero-h.withpic .hero-meta{margin-top:6px}
 td.withthumb{white-space:nowrap}td.withthumb a{vertical-align:middle}
 /* The quiz: ten fieldsets of four radios. Plain form controls, so a keyboard and a screen reader get them for
    free; the result button is a script's, and appears only when the script does (.filters). */
@@ -3279,7 +3291,7 @@ def sitemap(out_dir: Path) -> str:
 
     urls: list[tuple[str, str, str]] = []                    # (path, lastmod, priority)
     for rel, pri in (("index.html", "1.0"), ("kereses/index.html", "0.7"), ("szemely/index.html", "0.7"),
-                     ("modszer/index.html", "0.6"), ("sajto/index.html", "0.6"), ("arcel/index.html", "0.6"),
+                     ("modszer/index.html", "0.6"), ("sajto/index.html", "0.6"), ("felhasznalasi-feltetelek/index.html", "0.3"), ("arcel/index.html", "0.6"),
                      ("lefedettseg/index.html", "0.6"), ("frakciovaltas/index.html", "0.5"),
                      ("riport/index.html", "0.6")):
         f = out_dir / rel
@@ -3783,7 +3795,9 @@ def terminal_html(inp: dict, lines: list[str] | None = None, open_method: bool =
     <h3>Ki készíti</h3>
     A karzatot Bognár Attila készíti, függetlenül; nincs mögötte szerkesztőség, párt vagy hirdető, és az oldal
     nem használ sütit vagy külső mérőkódot: a látogatókat csak összesítve számolja. Az <a href="{"../" * (inp.get("_depth", 0) + inp["base_depth"])}sajto/index.html">impresszum és a sajtóoldal</a> megmondja, mit
-    szabad az oldalról átvenni, hogyan kell hivatkozni, és mit nem ad ez az oldal.
+    szabad az oldalról átvenni, hogyan kell hivatkozni, és mit nem ad ez az oldal; a részletek a
+    <a href="{"../" * (inp.get("_depth", 0) + inp["base_depth"])}felhasznalasi-feltetelek/index.html">felhasználási feltételekben</a>.
+    A képviselői fényképek forrása: parlament.hu.
     <h3>Mit nem</h3>
     Az oldal számol, nem ítél: ki hogyan szavazott, hányszor, a frakciójával vagy ellene. Hogy miért, azt nem tudja. A színek a pártok saját színeit követik, ahogy a Wikipédia nyilvántartja őket. Minden számítás leírása: <a href="{rel_root_for_footer(inp)}modszer/index.html">módszer</a>.
   </details>
@@ -4446,7 +4460,7 @@ def build_mp_page(inp: dict, azon: str) -> str:
                      f'{mp["name"]} — {mp.get("faction") or ""}, {mandate_text(mp)}: szavazási részvétel és a frakcióval való egyezés a {inp["cycle"]}. ciklusban.', 1 + inp["base_depth"],
                      feeds=([(f"{azon}.xml", f'karzat · {mp["name"]} — különvéleményei · {inp["cycle"]}. ciklus')] if has_channel else []) + [(f"{azon}-heti.xml", f'karzat · {mp["name"]} — heti összefoglaló · {inp["cycle"]}. ciklus')]) + \
         topbar(inp, [("képviselők", "index.html"), (mp["name"], None)], 1) + f"""
-<div class="who-top"><div class="hero-h withpic">{portrait_html(mp, "hero")}<div><h1>{esc(mp["name"])}</h1><small class="label"><span class="pos"><i class="d" style="--c:{c}"></i>{esc(mp.get("faction") or "—")}</span> · {mandate_html(mp)}</small>
+<div class="who-top"><div class="hero-h withpic">{portrait_figure(mp)}<div><h1>{esc(mp["name"])}</h1><small class="label"><span class="pos"><i class="d" style="--c:{c}"></i>{esc(mp.get("faction") or "—")}</span> · {mandate_html(mp)}</small>
 <p class="hero-meta">{links}</p></div></div>
 {profile_html(mp, [], lead=False, extra=record_rows(in_roll, cast, 0, f'a {inp["cycle"]}. ciklusban', has_line=False))}</div>
 {former_note}
@@ -8495,7 +8509,7 @@ WHERE p.position IN ('igen','nem','tartozkodott') AND m.majority_position IS NOT
 <div class="hero-meta prose">Atom-csatornák minden ciklusban (<span class="mono">feed/</span>): a különvélemények ciklusra (<span class="mono">kulonvelemeny.xml</span>), frakciónként (<span class="mono">frakcio-&lt;név&gt;.xml</span>) és képviselőnként (<span class="mono">kepviselo/&lt;azonosító&gt;.xml</span>), és minden szavazás (<span class="mono">szavazasok.xml</span>). Egy tétel egy szavazás; a benne álló különvélemények ugyanabból a számításból jönnek, mint a képviselőoldalak „frakció ellen” oszlopa (döntetlen = nincs többség; jelenlét-megállapítás nem számít). A tétel ideje a szavazásé, a csatorna frissítése a szinkroné — soha nem az építés pillanata, így ugyanabból a tárból ugyanaz a fájl épül. Egy csatornában az utolsó {fd.MAX_ENTRIES} tétel; a teljes lista <span class="mono">adatok/kulonvelemenyek.csv</span>. Értesítés az, hogy az oldal újraépül és a hírolvasó újraolvassa: nincs szerver, nincs fiók.</div></section>
 
 <section class="panel" id="kep">{CORNERS}<h2><span data-kz-text>Fényképek, bizottságok, választókerületek</span></h2>
-<div class="hero-meta prose">A képviselők fényképe a parlament.hu-ról töltődik be (a képviselői adatlap <span class="mono">fenykep</span> hivatkozása; az oldal nem másolja, onnan mutatja, fekete-fehérben, forrásmegjelöléssel); a felhasználás feltételeit a parlament.hu nem írja ki — a beágyazás az oldal tulajdonosának döntése. Akit a parlament.hu nem fényképez (a mandátum nélküli kormánytagokat: a portré-végpont 404-et ad rájuk), annak a képe — ha van — Wikimedia Commons-fájl, a Wikidata P18 alapján, szerzővel és licenccel megnevezve a kép címkéjében és az adatlapján; a párosítás akkor fogadható el, ha a tétel ember, a neve a jegyzőkönyvi névvel egyezik, és vagy a saját p_azon-ját viseli (P4966), vagy a tisztsége (P39) az, amit a jegyzőkönyv ír. Minden fénykép fekete-fehéren, ugyanazzal a szűrővel jelenik meg. A bizottságok a jelenlegi ciklusra az API bizottsági listájából és adatlapjaiból (típus, mai összetétel, a következő ülés meghívója — jelen idejű adat), minden ciklusra a képviselői adatlapok tagságtörténetéből; ülésmeghívó-csatorna: <span class="mono">feed/bizottsagok.xml</span>. „Ki a képviselőm?” település szerint: a választókerületi törvény mellékletéből (2011. évi CCIII. tv., 2. melléklet, hatályos szöveg, njt.hu); ahol egy várost vagy kerületet a melléklet utcánként oszt meg, minden szóba jövő választókerület látszik és a lakcím dönt.</div></section>
+<div class="hero-meta prose">A képviselők fényképe a parlament.hu-ról való (a képviselői adatlap <span class="mono">fenykep</span> hivatkozása). Az oldal kicsinyített, fekete-fehér változatot mutat belőle, a saját címéről, hogy a látogató böngészője ne forduljon harmadik félhez; a forrás, „parlament.hu”, a kép alatt áll. A fényképek továbbhasználatára a parlament.hu felhasználási feltételei vonatkoznak, lásd a <a href="../felhasznalasi-feltetelek/index.html#orszaggyules">felhasználási feltételeket</a>. Akit a parlament.hu nem fényképez (a mandátum nélküli kormánytagokat: a portré-végpont 404-et ad rájuk), annak a képe — ha van — Wikimedia Commons-fájl, a Wikidata P18 alapján, szerzővel és licenccel megnevezve a kép címkéjében és az adatlapján; a párosítás akkor fogadható el, ha a tétel ember, a neve a jegyzőkönyvi névvel egyezik, és vagy a saját p_azon-ját viseli (P4966), vagy a tisztsége (P39) az, amit a jegyzőkönyv ír. Minden fénykép fekete-fehéren, ugyanazzal a szűrővel jelenik meg. A bizottságok a jelenlegi ciklusra az API bizottsági listájából és adatlapjaiból (típus, mai összetétel, a következő ülés meghívója — jelen idejű adat), minden ciklusra a képviselői adatlapok tagságtörténetéből; ülésmeghívó-csatorna: <span class="mono">feed/bizottsagok.xml</span>. „Ki a képviselőm?” település szerint: a választókerületi törvény mellékletéből (2011. évi CCIII. tv., 2. melléklet, hatályos szöveg, njt.hu); ahol egy várost vagy kerületet a melléklet utcánként oszt meg, minden szóba jövő választókerület látszik és a lakcím dönt.</div></section>
 
 <section class="panel" id="szoszolo">{CORNERS}<h2><span data-kz-text>Nemzetiségi szószólók</span></h2>
 <div class="hero-meta prose">A nemzetiségi listáról szószóló kerülhet az Országgyűlésbe, ha a lista nem szerez mandátumot: a szószóló ül az ülésteremben, felszólalhat és bizottságban dolgozik, de nem szavaz — a név szerinti listák sosem tartalmazzák. Az oldal külön kezeli őket: a nyitólap patkóján gyűrűvel vannak jelölve, a kártyájuk a nemzetiséget, a bizottságaikat és a felszólalásaik számát mutatja, és semmilyen névsor-, részvételi vagy frakciófegyelem-szám nem tartalmazza őket. Forrás: <span class="mono">szoszolok.cgi</span> és a saját képviselői adatlapjuk (ülőhely, bizottságok, felszólalásszám). Jelenleg {hu_num(len(((inp.get("szoszolok") or {{}}).get("people") or {{}})))} szószóló ül a teremben.</div></section>
@@ -8993,8 +9007,9 @@ egy adás közben.</p></div>
   <p class="prose"><b>Az oldal számításai és táblái szabadon átvehetők</b> — a származtatott adat licence
   <b>CC BY 4.0</b>: annyi a feltétel, hogy a forrás legyen megnevezve. Adásban, cikkben, grafikán elég ennyi:</p>
   <p class="prose"><span class="mono">forrás: karzat (ogykarzat.hu), az Országgyűlés adataiból</span></p>
-  <p class="prose">Maga a parlamenti rekord az Országgyűlésé; az oldal ahhoz nem ad jogot. A képviselői
-  fényképek jogi státusza tisztázatlan, ezért azok átvételét az oldal nem ajánlja. A kód MIT-licencű.</p>
+  <p class="prose">Maga a parlamenti rekord és a képviselői fényképek az Országgyűlésé; ezekhez az oldal nem ad jogot,
+  rájuk a parlament.hu feltételei vonatkoznak (forrás: parlament.hu). A fényképeket az eredetiből, a
+  parlament.hu-ról vedd át. A kód MIT-licencű. Részletek: <a href="../felhasznalasi-feltetelek/index.html">felhasználási feltételek</a>.</p>
   <p class="prose">Minden szavazásnak, képviselőnek és vitának <b>állandó címe</b> van, és minden lap alján ott
   a kész hivatkozási blokk (sima szöveg és BibTeX). Egy adásban idézett szám így visszakereshető marad akkor is,
   ha a Ház azóta újabb ezer alkalommal szavazott.</p>
@@ -9026,6 +9041,87 @@ egy adás közben.</p></div>
   frakciója elleni szavazata, ahogy megtörténik.</p>
 </section>
 {cite_html(inp, 'sajto/index.html', 'Sajtó és impresszum', 'sajto')}
+""" + page_tail(inp, 1)
+
+
+TERMS_UPDATED = "2026-12-29"      # move this when the wording of the terms page changes, not on every build
+
+
+def build_terms_page(inp: dict) -> str:
+    """felhasznalasi-feltetelek/index.html — what may be done with the site, and what is not ours to allow.
+
+    Written after reading parlament.hu's own terms (29 December 2026), which the method page had said did not
+    exist. Three things are kept apart because they have three owners: our derived data and code (ours, CC BY
+    4.0 and MIT), the parliamentary record and the member portraits (the Országgyűlés's, under its terms), and
+    the reader's privacy (stated once, on the press page, and pointed at from here rather than restated)."""
+    return page_head("Felhasználási feltételek · karzat",
+                     "Mit szabad átvenni a karzatról és hogyan kell hivatkozni rá, mi az Országgyűlésé és nem "
+                     "az oldalé, és mire nem vállal felelősséget az oldal.", 1) + \
+        topbar(inp, [("felhasználási feltételek", None)], 1) + f"""
+<div class="hero-h"><h1>Felhasználási feltételek</h1><small class="label" data-kz-text>utoljára módosítva: {esc(hu_date(TERMS_UPDATED))}</small>
+<p class="lede">Röviden: az oldal számításait szabadon átveheted, ha megnevezed a forrást. A jegyzőkönyv
+szövege, a szavazási rekord és a képviselői fényképek az Országgyűlésé, ezekre a parlament.hu feltételei
+vonatkoznak.</p></div>
+
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Mi ez az oldal</span></h2>
+  <p class="prose">A karzat független, nem üzleti projekt. <b>Nem az Országgyűlés hivatalos oldala</b>, és nem
+  is beszél a nevében. A hivatalos forrás a <a href="https://www.parlament.hu" target="_blank" rel="noopener">parlament.hu</a>:
+  ha az oldalon látott szám és a hivatalos rekord eltér, a hivatalos rekord a mérvadó.</p>
+</section>
+
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Mit vehetsz át szabadon</span></h2>
+  <p class="prose">Az oldal saját számításait, tábláit és letölthető adatait (CSV, JSON, Parquet)
+  <b>CC BY 4.0</b> licenccel adjuk közre: átveheted, átalakíthatod, üzleti célra is használhatod. Egy feltétel
+  van, hogy megnevezd a forrást, például így:</p>
+  <p class="prose"><span class="mono">forrás: karzat (ogykarzat.hu), az Országgyűlés adataiból</span></p>
+  <p class="prose">Minden lap alján kész hivatkozási blokk van. Az oldal kódja
+  <a href="https://github.com/abognar-git/karzat">MIT-licencű</a>.</p>
+</section>
+
+<section class="panel" id="orszaggyules">{CORNERS}
+  <h2><span data-kz-text>Ami nem a miénk</span></h2>
+  <p class="prose">A jegyzőkönyvek és a felszólalások szövege, a szavazási rekord és a <b>képviselői fényképek</b>
+  az Országgyűlésé. Ezekhez a karzat nem ad jogot, rájuk a
+  <a href="https://www.parlament.hu/web/guest/felhasznalasi-feltetelek" target="_blank" rel="noopener">parlament.hu felhasználási feltételei</a>
+  vonatkoznak. A forrásmegjelölés ott is kötelező: <span class="mono">parlament.hu</span>.</p>
+  <p class="prose">A fényképeket ne tőlünk vedd át. Az oldalon kicsinyített, fekete-fehér változatuk látszik,
+  az eredeti a parlament.hu-n van, és ha tovább akarod használni, az ottani feltételek szerint teheted.
+  Ezek tiltják például a fényképek továbbadását, archiválását és az értelmüket megváltoztató módosítást.</p>
+  <p class="prose">Akit a parlament.hu nem fényképez (a mandátum nélküli kormánytagok egy részét), annak a képe
+  a Wikimedia Commonsról való. A szerzőt és a licencet a kép alatt nevezzük meg, azok szerint vehető át.</p>
+</section>
+
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Gépi letöltés</span></h2>
+  <p class="prose">Ha sok adatra van szükséged, ne oldalanként töltsd le az oldalt: minden tábla letölthető, a
+  teljes korpusz pedig egyben is (<a href="../riport/index.html">Riport</a>). Ez gyorsabb neked és kíméletesebb
+  az oldallal. Ha mégis géppel olvasod a lapokat, lassan tedd, és ne terheld az oldalt.</p>
+</section>
+
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Felelősség</span></h2>
+  <p class="prose">Az oldal gondosan és automatikus ellenőrzésekkel készül, de hibázhat, és késhet is: annyira
+  friss, amennyire a forrás. Cikk, adás vagy hivatalos ügy előtt nézd meg a forrást, minden lap linkel rá. Az
+  oldal használatából eredő kárért nem vállalunk felelősséget.</p>
+  <p class="prose">Ha hibát találsz, jelezd a
+  <a href="https://github.com/abognar-git/karzat/issues">GitHubon</a>. Kijavítjuk, és a javítás nyoma
+  nyilvánosan megmarad.</p>
+</section>
+
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Adatkezelés</span></h2>
+  <p class="prose">Az oldal nem használ sütit, nem kér regisztrációt, és nem tölt be harmadik féltől semmit. A
+  tárhely naplójáról és a jogaidról az <a href="../sajto/index.html#adatkezeles">impresszum</a> szól.</p>
+</section>
+
+<section class="panel">{CORNERS}
+  <h2><span data-kz-text>Változás</span></h2>
+  <p class="prose">Ezek a feltételek változhatnak. A legutóbbi módosítás dátuma az oldal tetején áll, a korábbi
+  változatok a <a href="https://github.com/abognar-git/karzat">GitHubon</a> visszanézhetők.</p>
+</section>
+{cite_html(inp, 'felhasznalasi-feltetelek/index.html', 'Felhasználási feltételek', 'feltetelek')}
 """ + page_tail(inp, 1)
 
 
@@ -9790,7 +9886,7 @@ def build_person_page(inp: dict, azon: str, stints: list[dict]) -> str:
     who = f'{name} ({fac})' if fac else name
     return page_head(f'{who} — pályakép, {span} ciklus · karzat', f'{name} az Országgyűlésben: ciklusonként a részvétele és a frakciójával való egyezése, a képviselői adatlap frakció- és mandátumtörténete.', 1) + \
         topbar(inp, [("személyek", "index.html"), (name, None)], 1) + f"""
-<div class="who-top"><div class="who-left"><div class="hero-h withpic">{portrait_html({"p_azon": azon, "photo_url": latest.get("photo_url"), "name": name}, "hero")}<div><h1>{esc(name)}</h1><small class="label" data-kz-text>pályakép · {len(stints)} betöltött ciklus{" · ma is képviselő" if latest.get("current") else ""}</small>
+<div class="who-top"><div class="who-left"><div class="hero-h withpic">{portrait_figure({"p_azon": azon, "photo_url": latest.get("photo_url"), "name": name})}<div><h1>{esc(name)}</h1><small class="label" data-kz-text>pályakép · {len(stints)} betöltött ciklus{" · ma is képviselő" if latest.get("current") else ""}</small>
 <div class="hero-meta">{links}</div></div></div>{figs}</div>
 {profile_html(latest, stints)}</div>
 {row(schooling_html(latest), remuneration_html(inp, latest))}{declarations_html(latest)}
@@ -9832,7 +9928,7 @@ def build_spokesperson_page(inp: dict, azon: str, r: dict) -> str:
     return page_head(f'{name} — nemzetiségi szószóló · karzat',
                      f'{name}, a {r["nationality"]} nemzetiség szószólója az Országgyűlésben: ülőhely, bizottságok, felszólalások ciklusonként. A szószóló nem szavaz.', 1) + \
         topbar(inp, [("személyek", "index.html"), (name, None)], 1) + f"""
-<div class="hero-h withpic">{portrait_html({"p_azon": azon, "photo_url": r.get("photo_url"), "name": name}, "hero")}<div><h1>{esc(name)}</h1><small class="label" data-kz-text>nemzetiségi szószóló · {esc(r["nationality"] or "")} · {hu_num(len(cycles))} ciklus</small>
+<div class="hero-h withpic">{portrait_figure({"p_azon": azon, "photo_url": r.get("photo_url"), "name": name})}<div><h1>{esc(name)}</h1><small class="label" data-kz-text>nemzetiségi szószóló · {esc(r["nationality"] or "")} · {hu_num(len(cycles))} ciklus</small>
 <p class="hero-meta">{links}</p></div></div>
 <div class="fresh">{CORNERS}<span class="hu">A nemzetiségi szószóló ül az ülésteremben, felszólalhat és bizottságban dolgozik, de nem szavaz: a név szerinti listák sosem tartalmazzák, így itt nincs részvételi vagy frakciófegyelem-szám.</span></div>
 <section class="panel deep">{CORNERS}
@@ -9887,7 +9983,7 @@ def build_kormany_page(inp: dict, azon: str, r: dict) -> str:
     return page_head(f'{name} — kormánytag, nem képviselő · karzat',
                      f'{name} ({offices}) az Országgyűlésben: a miniszteri padban ül és felszólal, de nem képviselő — nem szavaz.', 1) + \
         topbar(inp, [("személyek", "index.html"), (name, None)], 1) + f"""
-<div class="hero-h withpic">{portrait_html({"p_azon": azon, "photo_url": r.get("photo_url"), "photo_credit": r.get("photo_credit"), "name": name}, "hero")}<div><h1>{esc(name)}</h1><small class="label" data-kz-text>kormánytag, nem képviselő · {esc(cut(offices, 90))}</small>
+<div class="hero-h withpic">{portrait_figure({"p_azon": azon, "photo_url": r.get("photo_url"), "photo_credit": r.get("photo_credit"), "name": name})}<div><h1>{esc(name)}</h1><small class="label" data-kz-text>kormánytag, nem képviselő · {esc(cut(offices, 90))}</small>
 <p class="hero-meta">{links}</p></div></div>
 <div class="fresh">{CORNERS}<span class="hu">A kormány tagjának nem kell képviselőnek lennie. Aki nem az, az ülésteremben a miniszteri padban ül és felszólal, de nem szavaz: a név szerinti listák sosem tartalmazzák, mandátuma, frakciója, választókerülete nincs.</span></div>
 <section class="grid">
@@ -10666,6 +10762,8 @@ def build_all(out_dir: Path, index_only: bool = False, cycles: list[int] | None 
         (cd_ / "index.html").write_text(build_coverage_page(wide_inp, {r["cycle"]: r["coverage"] for r in res}), encoding="utf-8")
         pr_ = out_dir / "sajto"; pr_.mkdir(parents=True, exist_ok=True)           # who stands behind the numbers
         (pr_ / "index.html").write_text(build_press_page(wide_inp), encoding="utf-8")
+        tm_ = out_dir / "felhasznalasi-feltetelek"; tm_.mkdir(parents=True, exist_ok=True)   # what is ours to allow
+        (tm_ / "index.html").write_text(build_terms_page(wide_inp), encoding="utf-8")
         ad_ = out_dir / "arcel"; ad_.mkdir(parents=True, exist_ok=True)           # who sits there, across the ten cycles
         (ad_ / "index.html").write_text(build_profile_page(wide_inp, landing_inputs()["rows"]), encoding="utf-8")
         if (inp.get("parquet") or {}).get("tables"):                             # the corpus, queryable in a browser

@@ -131,7 +131,7 @@ it has would be quietly claiming the rest does not exist.
 | People who ever held a mandate | **1,604** |
 | Floor speeches indexed | **495,191** |
 | Sitting days | **1,858** |
-| Offline tests guarding all of it | **584** |
+| Offline tests guarding all of it | **587** |
 
 Every number in this table — and every number in this repository's prose — is recomputed
 by `scripts/check_readme.py` and the test suite fails when the text and the data disagree.
@@ -188,7 +188,7 @@ needs your own (free) parlament.hu API token — see `.env.example`.
 | Code (this repository) | MIT |
 | The parliamentary record | The House's own; no rights conveyed — register your own token |
 | Derived data (`data/derived/`) | CC BY 4.0 |
-| Member portraits | Served as reduced greyscale copies; status documented on the method page |
+| Member portraits | Served as reduced greyscale copies, credited „parlament.hu” under each portrait; reuse is under parlament.hu's terms, see the terms page (`felhasznalasi-feltetelek/`) |
 
 ## The whole story
 

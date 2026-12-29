@@ -149,7 +149,7 @@ class Build(unittest.TestCase):
         self.assertIn('href="../assets/karzat.css"', self.cyc)                # site/ckl43/index.html → ../assets
         self.assertIn('<a class="brand" href="../index.html">', self.cyc)     # the brand goes to the landing
         for h in re.findall(r'href="\.\./([^"#]+)', self.cyc):
-            self.assertRegex(h, r"^(assets/|szemely/|modszer/|kereses/|sajto/|mijon/|index\.html$|ckl\d+/)", h)
+            self.assertRegex(h, r"^(assets/|szemely/|modszer/|kereses/|sajto/|felhasznalasi-feltetelek/|mijon/|index\.html$|ckl\d+/)", h)
 
     def test_landing_is_the_view_from_the_gallery(self):
         tot = site_totals()
@@ -612,7 +612,7 @@ class Cycle42(unittest.TestCase):
         self.assertNotIn("TISZA: 141", page)
         # links leave the cycle root only for the shared trees (assets, people, method, search, other cycles)
         for h in re.findall(r'href="\.\./([^"#]+)', page):
-            self.assertRegex(h, r"^(assets/|szemely/|modszer/|kereses/|sajto/|mijon/|index\.html$|ckl\d+/)", h)
+            self.assertRegex(h, r"^(assets/|szemely/|modszer/|kereses/|sajto/|felhasznalasi-feltetelek/|mijon/|index\.html$|ckl\d+/)", h)
         self.assertIn('href="../ckl43/index.html" class="near">43</a>', page)  # the cycle switch (43 is the neighbour of 42)
         self.assertIn('<span class="kicker" data-kz-text>42. ciklus</span><h1>2022. május 2. — 2026. május 8.</h1>', page)   # the term is the title
         # Four groups, and each entry under the question it answers. This used to be three, and the odd one
@@ -4719,3 +4719,43 @@ class TheNewDoors(unittest.TestCase):
         for title, q in SQL_EXAMPLES:
             rows = con.execute(q).fetchall()
             self.assertTrue(rows, f"the example “{title}” returns nothing")
+
+
+class TermsAndPhotoCredit(unittest.TestCase):
+    """parlament.hu does publish terms of use, and the site said for months that it did not. These hold the
+    three things that came out of reading them: a terms page that keeps our licence apart from the House's,
+    a portrait credit a reader can actually see, and no page left claiming the terms do not exist."""
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_site import build_method_page, build_press_page, build_terms_page
+        cls.inp = load_inputs()
+        wide = dict(cls.inp, site_wide=True, base_depth=0)
+        cls.terms = build_terms_page(wide)
+        cls.method = build_method_page(wide)
+        cls.press = build_press_page(wide)
+
+    def test_the_terms_page_keeps_the_two_owners_apart(self):
+        t = visible_text(self.terms)
+        self.assertIn("CC BY 4.0".casefold(), t)
+        self.assertIn("forrás: karzat (ogykarzat.hu), az Országgyűlés adataiból".casefold(), t)
+        self.assertIn("https://www.parlament.hu/web/guest/felhasznalasi-feltetelek", self.terms)
+        self.assertIn("Nem az Országgyűlés hivatalos oldala".casefold(), t)
+        self.assertIn("sajto/index.html#adatkezeles", self.terms)
+        self.assertIn("utoljára módosítva", t)
+
+    def test_no_page_says_parlament_hu_has_no_terms(self):
+        for page in (self.method, self.press):
+            self.assertNotIn("nem írja ki", page)
+            self.assertNotIn("tisztázatlan", page)
+        self.assertIn("felhasznalasi-feltetelek/index.html", self.press)
+
+    def test_the_hero_portrait_names_its_source_where_it_can_be_seen(self):
+        from scripts.build_site import PORTRAITS, portrait_figure
+        if "a011" not in PORTRAITS and not PORTRAITS:
+            self.skipTest("no portraits made")
+        azon = "a011" if "a011" in PORTRAITS else next(iter(PORTRAITS))
+        fig = portrait_figure({"p_azon": azon, "name": "X"})
+        self.assertIn("<figcaption>fénykép: parlament.hu</figcaption>", fig)
+        self.assertIn('onerror="this.parentNode.remove()"', fig)      # no caption left under a missing picture
+        self.assertEqual(portrait_figure({"name": "x"}), "")
