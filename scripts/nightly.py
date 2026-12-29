@@ -144,7 +144,15 @@ def test_commands(quick: bool = False) -> list[list[str]]:
     try:
         import pytest, xdist                                                   # noqa: F401
         import os
-        n = max(2, (os.cpu_count() or 4) - 2)
+        # Each worker loads the whole corpus, and on 29 December 2026 six of them held 3 to 10 GB apiece on a
+        # 16 GB machine: the swap filled the disk to 4 GB free while other work on the machine needed it. So
+        # the count is bounded by memory as well as by cores — one worker per 6 GB — and can be set outright.
+        try:
+            ram_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+        except (ValueError, OSError, AttributeError):
+            ram_gb = 12
+        n = max(2, min((os.cpu_count() or 4) - 2, int(ram_gb // 6)))
+        n = int(os.environ.get("KARZAT_TEST_WORKERS") or n)
         base = ["-m", "pytest", "-q", "-p", "xdist", "-n", str(n), "tests", "--ignore", BROWSER_TESTS,
                 "-m", "not advisory"]
         if quick:

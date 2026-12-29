@@ -131,6 +131,9 @@ def _vote_elements(root):
             yield el
 
 
+VOTE_WINDOW_DAYS = 7     # szavazasok.cgi refuses windows longer than ten days (measured 29 December 2026)
+
+
 def cmd_sync_votes(args: argparse.Namespace) -> int:
     api = WebApi(cache_dir=args.cache)
     d_from, d_to = args.date_from, args.date_to
@@ -139,10 +142,13 @@ def cmd_sync_votes(args: argparse.Namespace) -> int:
         return 2
     total_listed = 0
     total_detail = 0
-    # The manual gives no maximum window; walk month-sized windows to keep payloads sane.
+    # The manual gives no maximum window, and month-sized windows worked until 16 December 2026, when the API
+    # began answering any window longer than ten days with an HTML 404 page. The nightly asks for eleven days
+    # (--refresh-days 7 plus its margin), so it failed every night for two weeks while the House voted on the
+    # 16th and again on the 21st-22nd. Seven-day windows stay well inside the limit we measured.
     cur = d_from
     while cur <= d_to:
-        nxt = min(d_to, date(cur.year + (cur.month // 12), cur.month % 12 + 1, 1) - timedelta(days=1))
+        nxt = min(d_to, cur + timedelta(days=VOTE_WINDOW_DAYS - 1))
         try:
             # A window that reaches today is not a finished fact: the House may vote again this afternoon, and
             # a cached "0 votes" answer from this morning would then be served for the rest of the day. The

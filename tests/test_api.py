@@ -262,3 +262,30 @@ class DepartedMembersAreStillAsked(unittest.TestCase):
                 with mock.patch("sys.stdout"):
                     cli.cmd_sync_mps(argparse.Namespace(cache=cache, refresh=False))
             self.assertEqual([a for s, a, _r in asked if s == "kepviselo"], ["here"])   # a plain run asks nothing extra
+
+
+class VoteWindows(unittest.TestCase):
+    def test_no_vote_list_window_is_longer_than_the_api_takes(self):
+        """From 16 December 2026 szavazasok.cgi answers a window of more than ten days with a 404 page; the
+        nightly asked for eleven and failed for two weeks. Every window asked for must stay inside the limit,
+        and together they must cover the whole range with no gap and no overlap."""
+        import argparse
+        from datetime import timedelta
+        from karzat import cli
+        asked = []
+
+        def fetch(self, service, refresh=False, **params):
+            asked.append((params["p_datum_tol"], params["p_datum_ig"]))
+            return b"<szavazasok/>"
+
+        with tempfile.TemporaryDirectory() as cache:
+            with mock.patch.object(cli.WebApi, "fetch", fetch), mock.patch.object(cli, "_write_sync_state", lambda *a, **k: "state"):
+                with mock.patch("sys.stdout"):
+                    rc = cli.cmd_sync_votes(argparse.Namespace(cache=Path(cache), date_from=date(2026, 12, 19),
+                                                               date_to=date(2027, 1, 20), no_details=True))
+        self.assertEqual(rc, 0)
+        days = [(datetime.strptime(a, "%Y.%m.%d").date(), datetime.strptime(b, "%Y.%m.%d").date()) for a, b in asked]
+        self.assertTrue(all((b - a).days + 1 <= 10 for a, b in days), days)
+        self.assertEqual(days[0][0], date(2026, 12, 19))
+        self.assertEqual(days[-1][1], date(2027, 1, 20))
+        self.assertTrue(all(days[i + 1][0] == days[i][1] + timedelta(days=1) for i in range(len(days) - 1)), days)

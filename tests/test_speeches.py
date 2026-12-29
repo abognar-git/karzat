@@ -110,7 +110,8 @@ class Parser(unittest.TestCase):
         # classification difference has the opposite one — plenty of rows, fewer of them counted substantive
         # — and it is expected, because the largest gaps belong to sitting chairs and question-answering
         # state secretaries, the roles where "is this a speech?" is genuinely arguable. The member's own page
-        # prints both numbers rather than choosing between them.
+        # prints both numbers rather than choosing between them. The datasheet-ahead lag above applies here
+        # too: on 29 December 2026 the 22 December list was still empty and a member was two rows short of it.
         seen: dict[str, int] = {}
         for r in inp["speeches"]["speeches"]:
             if r.get("azon"):
@@ -118,7 +119,7 @@ class Parser(unittest.TestCase):
         for azon, v in chk["detail"].items():
             with self.subTest(mp=azon):
                 self.assertGreaterEqual(
-                    seen.get(azon, 0), v["record"],
+                    seen.get(azon, 0) + lag, v["record"],
                     f"{azon}: the record claims {v['record']} speeches and we hold only "
                     f"{seen.get(azon, 0)} rows of any kind — that is missing data, not a different rule")
 

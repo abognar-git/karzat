@@ -27,7 +27,10 @@ def _record_tokens(inp: dict) -> set[str]:
 
     def walk(x):
         if isinstance(x, str):
+            # both the hyphenated compound and its parts: the sweep below reads "Élőkörnyezet-felügyeleti" as one
+            # word (2026-12-29, T/1118), and splitting only at hyphens here left that word out of the record's set
             out.update(re.findall(r"[0-9a-záéíóöőúüű]+", x.casefold()))
+            out.update(re.findall(r"[0-9a-záéíóöőúüű-]+", x.casefold()))
         elif isinstance(x, dict):
             for v in x.values():
                 walk(v)
@@ -2405,10 +2408,17 @@ class MotionSpeeches(unittest.TestCase):
     def test_every_substantive_referenced_speech_has_its_text(self):
         if not self.refs or not self.speeches or not self.texts:
             self.skipTest("no speech texts cached — run: python3 -m karzat sync-speech-texts")
+        # A sitting day for which the House has published no text at all is not a fetch that fell behind: the
+        # list arrives the same day, the texts later — on 29 December 2026 the 21 December day still had none
+        # (145 asked, every one answered "no text yet"). The page says "a szövegük nincs betöltve" for those.
+        # What this must still catch is a day we hold texts for with holes in it, which is our gap, not theirs.
+        days_with_text = {k.split("-")[0] for k in self.texts}
         gaps = []
         for szam, e in self.refs:
             key = e["speech"].replace("/", "-")
             s = self.speeches.get(key)
+            if s and key.split("-")[0] not in days_with_text:
+                continue
             if s and not s.get("technical") and key not in self.texts:
                 gaps.append((szam, e["speech"], s.get("kind")))
         self.assertEqual(gaps[:5], [],
