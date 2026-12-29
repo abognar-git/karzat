@@ -197,11 +197,10 @@ BUDGETS: dict[str, tuple[int, int]] = {
     "cycle index (closed)": (700_000, 55_000),
     "person index": (300_000, 27_000),               # every human the record has ever named
     "echo": (260_000, 12_000),
-    # The open cycle's index lists every vote so far and grows with it. It tripped on 29 December 2026, the
-    # night 131 votes held back by a fortnight-long sync outage arrived at once: 270,358 bytes and 10,224
-    # nodes for 710 rows. Raised once, to hold roughly through the spring sitting; when it trips again the
-    # answer is to paginate the vote list, the same instruction as the bill index and the member page.
-    "cycle index": (320_000, 14_000),
+    # The open cycle's index listed every vote so far and grew with it, until it tripped on 29 December 2026 at
+    # 270,358 bytes and 10,224 nodes for 710 rows. It was paginated the same day (LAZY_ROWS_AFTER in the
+    # builder) rather than given a bigger number, so the original ceiling stands.
+    "cycle index": (260_000, 9_000),
     # The bill index lists every bill of the cycle and grows with it: 1,007 bills six months in and 218 kB,
     # past the first budget on a night no template moved. A four-year cycle is about eight times that, more
     # than one page should carry. This ceiling holds to roughly 2,700 bills — about a year from now — and

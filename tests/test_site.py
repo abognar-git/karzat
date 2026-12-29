@@ -292,8 +292,10 @@ class Build(unittest.TestCase):
     def test_long_tables_paginate_and_stay_complete_without_js(self):
         js = build_assets()["karzat.js"]
         self.assertIn("table[data-page-size]", js)                       # the shared pager
-        self.assertIn('data-page-size="10" data-counter="n"', self.cyc)   # the directory: every row in the HTML, 10 shown at a time
-        self.assertEqual(self.cyc.count("<tr data-rule="), self.n_votes)
+        self.assertIn('data-page-size="10" data-counter="n"', self.cyc)   # the directory: 10 shown at a time
+        inline, rest = directory_rows(load_inputs())
+        self.assertEqual(self.cyc.count("<tr data-rule="), len(inline))
+        self.assertEqual(len(inline) + len(rest), self.n_votes)          # the page and its rest file: every vote
         vote = build_vote_page(self.__class__.inp if hasattr(self.__class__, "inp") else load_inputs(), HERO_TS)
         self.assertIn('id="roll" data-page-size="25" data-counter="rn"', vote)
         mp = build_mp_page(load_inputs(), "a011")
@@ -338,8 +340,18 @@ class Build(unittest.TestCase):
         self.assertEqual(self.cyc.count('<g class="seat"'), 199)
         self.assertIn("különbség +2", self.cyc)              # T/51: 135 igen, 133 needed
         self.assertIn("133 / 199", self.cyc)
-        self.assertEqual(self.cyc.count("<tr data-rule="), self.n_votes)   # rendered at build time: complete without JS
-        self.assertNotIn("data-rest=", self.cyc)                         # the open cycle is short enough to stay whole
+        # The open cycle outgrew one page on 29 December 2026 (710 rows); past LAZY_ROWS_AFTER it carries the
+        # newest hundred and the rest ride in a file named by its content, so a new sitting day is a new name.
+        from scripts.build_site import LAZY_ROWS_AFTER, lazy_rows_href
+        inline, rest = directory_rows(self.inp)
+        self.assertEqual(self.cyc.count("<tr data-rule="), len(inline))
+        self.assertEqual(len(inline) + len(rest), self.n_votes)
+        if self.n_votes > LAZY_ROWS_AFTER:
+            self.assertEqual(len(inline), LAZY_ROWS_INLINE)
+            self.assertIn(f'data-rest="{lazy_rows_href(rest)}" data-total="{self.n_votes}"', self.cyc)
+            self.assertIn("A többi", self.cyc)                           # the no-script note points at the CSV
+        else:
+            self.assertNotIn("data-rest=", self.cyc)
         self.assertNotIn('data-year="', self.cyc)                      # one year only → no year filter
         self.assertIn('href="../ckl42/index.html" class="near">42</a>', self.cyc)   # the other cycles, one click away (the top bar)
         self.assertIn('<span class="kicker" data-kz-text>43. ciklus · folyamatban</span><h1>2026. május 9. óta</h1>', self.cyc)
@@ -600,7 +612,9 @@ class Cycle42(unittest.TestCase):
         # past LAZY_ROWS_AFTER the page carries the newest hundred and the rest ride in one file — together, all of them
         self.assertEqual(page.count("<tr data-rule="), LAZY_ROWS_INLINE)
         self.assertEqual(page.count("<tr data-rule=") + len(rest), 2599)
-        self.assertIn(f'<tbody id="rows" data-rest="{LAZY_ROWS_FILE}" data-total="2599">', page)
+        from scripts.build_site import lazy_rows_href
+        self.assertIn(f'<tbody id="rows" data-rest="{lazy_rows_href(rest)}" data-total="2599">', page)
+        self.assertNotEqual(lazy_rows_href(rest), lazy_rows_href(rest[:-1]))      # other rows, other name
         self.assertEqual("".join(inline + rest), "".join(directory_row(v) for v in reversed(self.inp["idx"]["votes"])))
         self.assertIn('<noscript><p class="hero-meta prose">Itt a legfrissebb 100 szavazás látszik.', page)
         self.assertTrue(rest[-1].startswith("<tr data-rule="))                  # the oldest vote is the file's last row

@@ -3854,10 +3854,25 @@ def directory_row(v: dict) -> str:
 # A closed cycle's directory was every vote of four years in one page: 21,674 rows and 785 kB gzipped for the
 # 34th, 8.7 MB for a browser to parse before the first filter answered. Past this many rows the page carries
 # the newest hundred and the rest arrive as one file the pager reads; the CSV beside it stays the complete,
-# script-free copy. The open cycle (hundreds of rows) is untouched and stays whole in its page.
-LAZY_ROWS_AFTER = 1000
+# script-free copy.
+#
+# The open cycle stayed whole in its page until 29 December 2026, when 710 rows took it to 270 kB over the wire
+# and 10,224 nodes, past its budget. It uses the same pager now, from 300 rows on. Its rest file changes with
+# every sitting day while the page names it, and a .json is cached for a day where the page is cached for five
+# minutes — so the page asks for it by a content hash (?v=), or a reader would get today's newest hundred
+# stitched to yesterday's rest, with the votes between them missing.
+LAZY_ROWS_AFTER = 300
 LAZY_ROWS_INLINE = 100
 LAZY_ROWS_FILE = "szavazasok-sorai.json"
+
+
+def lazy_rows_json(rest_rows: list[str]) -> str:
+    """The rest file's exact bytes — one function, so the page's ?v= hash and the written file cannot disagree."""
+    return json.dumps(rest_rows, ensure_ascii=False, separators=(",", ":"))
+
+
+def lazy_rows_href(rest_rows: list[str]) -> str:
+    return f'{LAZY_ROWS_FILE}?v={hashlib.sha256(lazy_rows_json(rest_rows).encode("utf-8")).hexdigest()[:12]}'
 
 
 def directory_rows(inp: dict) -> tuple[list[str], list[str]]:
@@ -3911,7 +3926,7 @@ def build_index(inp: dict, hero_ts: str) -> str:
                     + "".join(f'<button type="button" data-year="{y}">{y}</button>' for y in years) + '</div>') if len(years) > 1 else ""
     inline_rows, rest_rows = directory_rows(inp)                                      # newest first
     dir_rows = "".join(inline_rows)
-    lazy_attr = f' data-rest="{LAZY_ROWS_FILE}" data-total="{len(inline_rows) + len(rest_rows)}"' if rest_rows else ""
+    lazy_attr = f' data-rest="{lazy_rows_href(rest_rows)}" data-total="{len(inline_rows) + len(rest_rows)}"' if rest_rows else ""
     lazy_note = (f'<noscript><p class="hero-meta prose">Itt a legfrissebb {LAZY_ROWS_INLINE} szavazás látszik. A többi {hu_num(len(rest_rows))} a lapozóval töltődik be; '
                  f'script nélkül mind megvan a <a href="adatok/szavazasok.csv">CSV-ben</a>.</p></noscript>') if rest_rows else ""
     hero_date = hu_date(hero["on_date"])
@@ -8139,7 +8154,7 @@ def build_cycle(out_dir: Path, cycle: int, index_only: bool = False, light: bool
     (out_dir / "index.html").write_text(build_index(inp, pick_hero(inp)), encoding="utf-8")
     rest_rows = directory_rows(inp)[1]
     if rest_rows:
-        (out_dir / LAZY_ROWS_FILE).write_text(json.dumps(rest_rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        (out_dir / LAZY_ROWS_FILE).write_text(lazy_rows_json(rest_rows), encoding="utf-8")
     elif (out_dir / LAZY_ROWS_FILE).exists():
         (out_dir / LAZY_ROWS_FILE).unlink()                    # a directory that shrank back under the line
     n = k = 0
